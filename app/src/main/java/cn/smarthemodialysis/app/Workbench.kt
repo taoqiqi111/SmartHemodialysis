@@ -202,7 +202,7 @@ private fun PatientItem(row: Summary, open: (Summary) -> Unit) {
 }
 
 @Composable
-private fun Directory(rows: List<Summary>, create: () -> Unit, open: (Summary) -> Unit) {
+internal fun Directory(rows: List<Summary>, create: () -> Unit, open: (Summary) -> Unit) {
     var query by remember { mutableStateOf("") }
     var archived by remember { mutableStateOf(false) }
     val visible = rows.filter { r ->

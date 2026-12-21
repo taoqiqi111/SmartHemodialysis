@@ -90,6 +90,47 @@ class WorkspaceTest {
         assertEquals("SYNTH-id", ws.settings.configuration.first().assignments.getValue(KnowledgeTask.RERANK).spec.modelId)
     }
 
+    @Test fun dataAndAuditRollBackTogether() = runBlocking {
+        val first = ws.save(null, a)
+        val copy = ws.backup(password)
+        val newer = ws.save(first, Profile(a.values + (SHIFT to "早班")))
+        val count = db.patients().history().size
+        db.openHelper.writableDatabase.execSQL("""
+            CREATE TRIGGER fail_restore BEFORE INSERT ON audit_event
+            WHEN NEW.action = 'RESTORE' BEGIN SELECT RAISE(ABORT, 'SYNTH-fault'); END
+        """)
+        assertTrue(runCatching { ws.restore(copy, password) }.isFailure)
+        assertEquals(count, db.patients().history().size)
+        assertEquals(newer, ws.load(first.id))
+        assertEquals(2, db.patients().revisionsForBackup().size)
+    }
+
+    @Test fun failedMigrationPreservesOldDatabase() {
+        val name = "SYNTH-migration-failure"
+        migration.createDatabase(name, 1).apply {
+            execSQL("INSERT INTO models VALUES(1,'CUSTOM','SYNTH-original')")
+            close()
+        }
+        val failure = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("DELETE FROM models")
+                error("SYNTH-stop")
+            }
+        }
+        val candidate = Room.databaseBuilder(context, WorkspaceDatabase::class.java, name)
+            .addMigrations(failure).build()
+        try {
+            assertTrue(runCatching { candidate.openHelper.writableDatabase }.isFailure)
+        } finally { candidate.close() }
+        migration.runMigrationsAndValidate(name, 2, true).apply {
+            query("SELECT modelId FROM models").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("SYNTH-original", it.getString(0))
+            }
+            close()
+        }
+    }
+
     @Test fun preserveV1ModelAndBinding() {
         migration.createDatabase("SYNTH-migrate", 1).apply {
             execSQL("INSERT INTO models VALUES(1,'CUSTOM','SYNTH-local')")
