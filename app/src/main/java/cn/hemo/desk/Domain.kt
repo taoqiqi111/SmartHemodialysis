@@ -13,7 +13,7 @@ fun today() = LocalDate.now().toString()
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
     val photo:String="",val done:Boolean=false,val source:String="",val tags:String=""
 )
-@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList()) {
+@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动") {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
     fun upsert(p:Patient):Desk {
         require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写代号与编号"}

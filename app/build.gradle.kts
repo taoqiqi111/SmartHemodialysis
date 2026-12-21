@@ -9,11 +9,11 @@ android {
     namespace = "cn.hemo.desk"
     compileSdk = 37
     defaultConfig {
-        applicationId = "cn.hemo.desk.preview"
+        applicationId = "cn.hemo.desk.online"
         minSdk = 37
         targetSdk = 37
-        versionCode = 102
-        versionName = "0.1.2-preview"
+        versionCode = 103
+        versionName = "0.1.3-online"
     }
     buildFeatures { compose = true }
     compileOptions {

@@ -69,14 +69,14 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
     BackHandler(stack.size>1||s.page!="首页"){if(!vm.busy)back()}
     var reset by remember{mutableStateOf(false)}
     if(vm.error.isNotEmpty())AlertDialog(onDismissRequest={vm.error=""},text={Text(vm.error)},confirmButton={TextButton({vm.error=""}){Text("关闭")}})
-    if(reset)AlertDialog(onDismissRequest={reset=false},title={Text("清空全部演示记录？")},text={Text("本机档案、图片与知识库将一并清空，无法撤销。")},confirmButton={TextButton({reset=false;vm.write(Desk(),reset=true){root("首页")}}){Text("清空")}},dismissButton={TextButton({reset=false}){Text("取消")}})
+    if(reset)AlertDialog(onDismissRequest={reset=false},title={Text("清空全部演示记录？")},text={Text("本机档案、图片、API 配置与知识库将一并清空，无法撤销。")},confirmButton={TextButton({reset=false;vm.write(Desk(),reset=true){root("首页")}}){Text("清空")}},dismissButton={TextButton({reset=false}){Text("取消")}})
     Scaffold(containerColor=Paper,topBar={
         Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().padding(start=if(stack.size==1)20.dp else 4.dp,end=18.dp).heightIn(min=54.dp),
             verticalAlignment=Alignment.CenterVertically){
             if(stack.size>1)IconButton({back()}){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Ink)}
             else if(s.page=="首页"){Icon(Icons.Outlined.WaterDrop,null,tint=Teal);Spacer(Modifier.width(6.dp))}
             Label(when(s.page){"首页"->"智慧血透";"记录详情"->rec?.kind?:"详情";else->s.page},19,Ink,true,Modifier.weight(1f))
-            Pill("离线体验版")
+            Pill("联网体验版")
         }
     },bottomBar={
         if(stack.size==1)NavigationBar(containerColor=White,tonalElevation=0.dp){
@@ -139,13 +139,10 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         else CardArea{records.forEach{r->TaskRow(d,r){open(r)}}}
                         ButtonBar("添加复查",Icons.Outlined.Add){nav("复查")}
                     }
-                    "知识库","AI 助手"->{
-                        val assistant=s.page=="AI 助手"
-                        if(assistant){
-                            Banner("本版未连接 AI 服务。可查询本机已保存的资料，结果仅为原文匹配，不生成诊断、用药或剂量建议。")
-                            ButtonBar("记录症状",Icons.Outlined.EditNote){nav("症状")}
-                            Group("本地原文检索")
-                        } else ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
+                    "AI 助手"->OnlinePage(d,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏题录")}}
+                    "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
+                    "知识库"->{
+                        ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
                         var q by remember{mutableStateOf("")}
                         Field("搜索原文、标题与标签，空格分词",q){q=it}
                         var group by remember{mutableStateOf("全部")}
@@ -159,17 +156,20 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}
                     }
                     "设置"->{
-                        Banner("智慧血透  0.1.2  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
+                        Banner("智慧血透  0.1.3  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
+                        CardArea{
+                            Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 PubMed",Icons.Outlined.Settings){push("接口配置")}
+                        }
                         CardArea{
                             Label("本机数据",17,bold=true)
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
                             Label("本地保存，设备密钥加密。卸载会丢失记录。无云同步或自动备份。",14,Muted)
-                            Item("清空全部演示数据","包括收藏的知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
+                            Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
                         }
                         CardArea{
                             Label("功能状态",17,bold=true)
                             Label("中文图片识别  ·  内置离线模型")
-                            Label("AI、联网检索、自动审方、危急值监测、系统复查通知尚未启用。",14,Muted)
+                            Label("PubMed 可联网检索。配置 API 后可在线问答。自动审方、危急值监测与系统通知尚未启用。",14,Muted)
                         }
                     }
                 }

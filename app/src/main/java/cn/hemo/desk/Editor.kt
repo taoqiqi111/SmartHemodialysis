@@ -20,7 +20,7 @@ import java.io.File
 
 val kinds=listOf("化验","用药","复查","症状","透析")
 val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
-val bookGroups=listOf("公众号","指南","说明书","临床经验","笔记")
+val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","笔记")
 @Composable fun PatientForm(p:Patient?,save:(Patient)->Unit){
     var draft by remember{mutableStateOf(p?:Patient(code="",name=""))}
     Banner("仅创建虚拟档案。编号必须唯一，勿输入真实姓名或身份信息。")

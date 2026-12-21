@@ -5,7 +5,7 @@ import subprocess as sp
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-pkg = 'cn.hemo.desk.preview'
+pkg = 'cn.hemo.desk.online'
 def shell(*args):
     return sp.check_output(['adb','shell',*map(str,args)],timeout=30).decode().strip()
 
@@ -47,3 +47,22 @@ find('患者',True)
 find('SYNTH-01',True)
 find('化验对比')
 screenshot('comparison')
+shell("input","keyevent","4")
+find("AI 助手",True)
+find("PubMed 文献检索")
+find("hemodialysis",True)
+find("检索 PubMed",True)
+for i in range(12):
+    time.sleep(2)
+    shell("uiautomator","dump","/sdcard/ui.xml")
+    t=shell("cat","/sdcard/ui.xml")
+    if "PMID " in t:
+        print("LIVE SEARCH OK")
+        break
+else:
+    print("::warning::No live PubMed title returned on this emulator")
+screenshot("search")
+find("在线问答",True)
+find("配置 AI 接口",True)
+find("获取模型")
+screenshot("configuration")
