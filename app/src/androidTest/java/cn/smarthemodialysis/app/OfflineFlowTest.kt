@@ -21,12 +21,15 @@ class OfflineFlowTest {
         assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
     }
 
-    private fun awaitText(text: String) {
+    private fun awaitText(text: String, timeout: Long = 120_000) {
         android.util.Log.i("SyntheticTest", "Awaiting " + text)
-        compose.waitUntil(120_000) {
+        // Software-only emulators run the full PIN key derivation. Avoid busy polling.
+        compose.waitUntil(timeout) {
             compose.onNodeWithText("解锁失败", substring = true).assertDoesNotExist()
             compose.onNodeWithText("无法读取工作区", substring = true).assertDoesNotExist()
-            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            val ready = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            if (!ready) Thread.sleep(500)
+            ready
         }
     }
 
@@ -39,7 +42,7 @@ class OfflineFlowTest {
         fields[0].performTextReplacement(pin)
         fields[1].performTextReplacement(pin)
         compose.onNodeWithText("创建并进入").activate()
-        awaitText("新建档案")
+        awaitText("新建档案", 600_000)
         compose.onNodeWithText("新建档案").activate()
         for ((key, value) in mapOf("NUMBER" to "SYNTH-01", "NAME" to "SYNTH-ALPHA", "FACILITY" to "SYNTH-X")) {
             compose.onNodeWithTag(key).performTextReplacement(value)
@@ -61,7 +64,7 @@ class OfflineFlowTest {
         }
         fields[0].performTextReplacement(pin)
         compose.onNodeWithText("解锁").activate()
-        awaitText("全部患者")
+        awaitText("全部患者", 600_000)
         compose.onNodeWithText("全部患者").activate()
         compose.onNodeWithText("归档").activate()
         compose.onNodeWithText("SYNTH-ALPHA").activate()
