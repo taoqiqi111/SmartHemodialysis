@@ -15,6 +15,17 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 junit = "junit:junit:4.13.2"
 compose-bom = "androidx.compose:compose-bom:2025.04.01"
 
+activity-compose = "androidx.activity:activity-compose:1.10.1"
+material = { module = "androidx.compose.material3:material3" }
+icons = { module = "androidx.compose.material:material-icons-core" }
+lifecycle-runtime = "androidx.lifecycle:lifecycle-runtime-compose:2.8.7"
+lifecycle-viewmodel = "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7"
+android-runner = "androidx.test:runner:1.6.2"
+android-junit = "androidx.test.ext:junit:1.2.1"
+compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0"
+
 [plugins]
 application = { id = "com.android.application", version.ref = "agp" }
 library = { id = "com.android.library", version.ref = "agp" }
