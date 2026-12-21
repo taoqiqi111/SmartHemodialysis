@@ -27,7 +27,7 @@ def find(label, click=False):
                     shell("input","tap",(x+u)//2,(y+v)//2)
             continue
         for node in root.iter('node'):
-            if label == node.get('text','') or (label != '患者' and label in node.get('text','')):
+            if label == node.get('text','') or (label not in ('患者','hemodialysis') and label in node.get('text','')):
                 x,y,u,v=map(int,re.findall(r'\d+',node.get('bounds')))
                 if click:
                     shell('input','tap',(x+u)//2,(y+v)//2)
