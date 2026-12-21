@@ -77,8 +77,8 @@ val soft=RoundedCornerShape(18.dp)
 }
 @Composable fun DateField(name:String,value:String,change:(String)->Unit){
     val c=LocalContext.current
-    val day=LocalDate.parse(value)
-    Item(value,name,Icons.Outlined.DateRange){
+    val day=LocalDate.parse(value.ifBlank{today()})
+    Item(value.ifBlank{"选择日期"},name,Icons.Outlined.DateRange){
         DatePickerDialog(c,{_,y,m,d->change(LocalDate.of(y,m+1,d).toString())},day.year,day.monthValue-1,day.dayOfMonth).show()
     }
 }

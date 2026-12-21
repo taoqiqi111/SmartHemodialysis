@@ -42,7 +42,7 @@ private class RequestState(private val scope:CoroutineScope){
     var cfg by remember{mutableStateOf(d.connections[name]?:defaults(name))}
     var ids by remember{mutableStateOf(emptyList<String>())}
     val ready=req.job==null
-    Banner("仅填写你获准使用的 HTTPS 接口。密钥加密保存在本机。测试会向指定地址发出短请求，可能计费。")
+    Banner("支持 HTTPS 和 HTTP。密钥在本机加密保存。请使用获授权的接口，测试可能计费。")
     Choices(channels,name){if(ready&&it!=name){name=it;cfg=d.connections[name]?:defaults(name);ids=emptyList();req.message=""}}
     CardArea{
         Label("接口协议",16,bold=true)
@@ -52,6 +52,7 @@ private class RequestState(private val scope:CoroutineScope){
             protocols[2]->"填写以 /v1 结尾的地址，使用 x-api-key"
             else->"兼容接口填到 /v1，无需附加 /chat/completions"
         },13,Muted)
+        if(cfg.base.startsWith("http://",true)) Banner("HTTP 会明文传输密钥和内容，请仅在可信网络使用测试数据，优先选择 HTTPS。")
         Field("Base URL",cfg.base){if(ready){cfg=cfg.copy(base=it.trim(),key="");ids=emptyList();req.message=""}}
         OutlinedTextField(cfg.key,{if(ready){cfg=cfg.copy(key=it.trim());ids=emptyList();req.message=""}},
             label={Text("API Key")},singleLine=true,modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation())

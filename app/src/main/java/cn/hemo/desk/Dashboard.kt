@@ -85,7 +85,7 @@ import java.util.Locale
         CardArea{active.sortedByDescending{p->d.forPerson(p.id).firstOrNull()?.date}.take(4).forEach{p->PersonRow(p){select(p)}}}
     }
 }
-@Composable fun PersonRow(p:Patient,go:()->Unit)=Item(p.name,p.code+"   "+p.schedule,Icons.Outlined.PersonOutline,Ocean,go)
+@Composable fun PersonRow(p:Patient,go:()->Unit)=Item(p.name,p.summary(),Icons.Outlined.PersonOutline,Ocean,go)
 @Composable fun TaskRow(d:Desk,r:Record,go:()->Unit){
     val tag=when{r.done->"已完成";r.date<today()->"逾期";r.date==today()->"今天";else->"待复查"}
     Item((d.people.find{it.id==r.owner}?.name?:"")+"   "+r.title,"$tag  ·  "+r.date,if(r.done) Icons.Outlined.CheckCircle else Icons.Outlined.EventNote,

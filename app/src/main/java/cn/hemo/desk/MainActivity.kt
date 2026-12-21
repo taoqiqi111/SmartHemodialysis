@@ -76,7 +76,6 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
             if(stack.size>1)IconButton({back()}){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Ink)}
             else if(s.page=="首页"){Icon(Icons.Outlined.WaterDrop,null,tint=Teal);Spacer(Modifier.width(6.dp))}
             Label(when(s.page){"首页"->"SmartHemodialysis";"记录详情"->rec?.kind?:"详情";else->s.page},if(s.page=="首页")17 else 19,Ink,true,Modifier.weight(1f))
-            Pill("联网体验版")
         }
     },bottomBar={
         if(stack.size==1)NavigationBar(containerColor=White,tonalElevation=0.dp){
@@ -97,9 +96,9 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         var search by remember{mutableStateOf("")}
                         var archive by remember{mutableStateOf(false)}
                         if(s.mode.isNotEmpty())Label("选择档案后继续"+s.mode,16,bold=true)
-                        Field("搜索代号、编号或班次",search){search=it}
+                        Field("搜索姓名、编号或班次",search){search=it}
                         if(s.page=="患者")Choices(listOf("使用中","已归档"),if(archive)"已归档" else "使用中"){archive=it=="已归档"}
-                        ButtonBar("新建演示档案",Icons.Outlined.PersonAdd){push("新建档案")}
+                        ButtonBar("新建档案",Icons.Outlined.PersonAdd){push("新建档案")}
                         val found=d.people.filter{it.archived==archive&&(it.name+it.code+it.schedule).contains(search,true)}
                         if(found.isEmpty())Empty("未找到对应档案。")
                         else CardArea{found.forEach{a->PersonRow(a){
@@ -156,7 +155,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}
                     }
                     "设置"->{
-                        Banner("SmartHemodialysis  0.1.4  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
+                        Banner("SmartHemodialysis  0.1.5  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
                         CardArea{
                             Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 PubMed",Icons.Outlined.Settings){push("接口配置")}
                         }

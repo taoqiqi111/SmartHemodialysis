@@ -24,11 +24,23 @@ import androidx.compose.ui.platform.LocalContext
             Glyph(Icons.Outlined.Person,Teal,48)
             Column(Modifier.weight(1f)){
                 Label(p.name,21,bold=true)
-                Label(p.code+"  "+p.schedule,13,Muted)
+                Label(p.summary(),13,Muted)
             }
             IconButton({add("编辑档案")}){Icon(Icons.Outlined.Edit,"编辑档案",tint=Ocean)}
         }
+        if(p.firstDate.isNotBlank())Label("首次透析  "+p.firstDate,14,Muted)
         if(p.history.isNotBlank())Label(p.history,14,Muted)
+        if(p.reviews.isNotEmpty()){
+            var date by remember(p.reviews){mutableStateOf(p.reviews.first().date)}
+            Choices(p.reviews.map{it.date},date){date=it}
+            val r=p.reviews.first{it.date==date}
+            fun show(v:String)=v.ifBlank{"—"}
+            Label("血管通路  "+show(r.access),14)
+            Label("临床表现/体征  "+show(r.signs),14)
+            Label("实际透析频率  HD "+show(r.hd)+" · HDF "+show(r.hdf)+" · HP "+show(r.hp),14)
+            Label("透析器型号  HD "+show(r.hdModel)+" · HDF "+show(r.hdfModel),14)
+            Label("抗凝剂  "+show(r.anticoagulant)+"    干体重  "+show(r.dryKg)+" kg",14)
+        }
     }
     Choices(kinds+listOf("时间轴"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}

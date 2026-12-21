@@ -22,15 +22,42 @@ val kinds=listOf("化验","用药","复查","症状","透析")
 val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
 val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","笔记")
 @Composable fun PatientForm(p:Patient?,save:(Patient)->Unit){
-    var draft by remember{mutableStateOf(p?:Patient(code="",name=""))}
-    Banner("仅创建虚拟档案。编号必须唯一，勿输入真实姓名或身份信息。")
+    var draft by remember(p?.id){mutableStateOf(p?:Patient(code="HD-"+uid().take(8).uppercase(),name=""))}
+    var row by remember(p?.id){mutableStateOf(p?.reviews?.firstOrNull()?:DialysisReview())}
+    Banner("仅使用虚拟资料。档案编号自动生成，请勿录入真实身份信息。")
     CardArea{
-        Field("档案编号",draft.code){draft=draft.copy(code=it)}
-        Field("演示代号",draft.name){draft=draft.copy(name=it)}
-        Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
-        Field("背景、过敏史与备注",draft.history,true){draft=draft.copy(history=it)}
+        Label("基本信息",18,bold=true)
+        Field("姓名",draft.name){draft=draft.copy(name=it)}
+        Label("性别",14,Muted)
+        Choices(listOf("男","女","未填"),draft.sex.ifBlank{"未填"}){draft=draft.copy(sex=if(it=="未填") "" else it)}
+        Field("年龄（岁）",draft.age){draft=draft.copy(age=it.trim())}
+        DateField("首次透析时间",draft.firstDate){draft=draft.copy(firstDate=it)}
+        if(draft.firstDate.isNotBlank()) TextButton({draft=draft.copy(firstDate="")}){Text("清除首次透析时间")}
+        if(!p?.schedule.isNullOrBlank()) Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
+        if(!p?.history.isNullOrBlank()) Field("背景、过敏史与备注",draft.history,true){draft=draft.copy(history=it)}
     }
-    ButtonBar("保存档案",Icons.Outlined.Check){save(draft.copy(code=draft.code.trim(),name=draft.name.trim()))}
+    CardArea{
+        Label("透析记录",18,bold=true)
+        DateField("日期",row.date){date->
+            row=draft.reviews.find{it.date==date}?:row.copy(date=date)
+        }
+        Label(if(draft.reviews.any{it.date==row.date}) "保存将更新这一天的记录。选择新日期可沿用当前内容。" else "保存将新增这一天的记录。",13,Muted)
+        Field("血管通路",row.access){row=row.copy(access=it)}
+        Field("临床表现/体征（水肿、积液）",row.signs,true){row=row.copy(signs=it)}
+    }
+    CardArea{
+        Label("实际透析频率",18,bold=true)
+        Label("请注明周期，例如 2 次/周",13,Muted)
+        Field("HD 频率",row.hd){row=row.copy(hd=it)}
+        Field("HDF 频率",row.hdf){row=row.copy(hdf=it)}
+        Field("HP 频率",row.hp){row=row.copy(hp=it)}
+        Label("透析器型号",18,bold=true)
+        Field("HD 型号",row.hdModel){row=row.copy(hdModel=it)}
+        Field("HDF 型号",row.hdfModel){row=row.copy(hdfModel=it)}
+        Field("抗凝剂",row.anticoagulant){row=row.copy(anticoagulant=it)}
+        Field("干体重（kg）",row.dryKg){row=row.copy(dryKg=it.trim())}
+    }
+    ButtonBar("保存档案",Icons.Outlined.Check){save(draft.copy(name=draft.name.trim()).withReview(row))}
     if(p!=null)OutlinedButton({save(p.copy(archived=!p.archived))}){Text(if(p.archived)"恢复档案" else "归档，保留历史记录")}
 }
 @Composable fun Picture(bytes:ByteArray){

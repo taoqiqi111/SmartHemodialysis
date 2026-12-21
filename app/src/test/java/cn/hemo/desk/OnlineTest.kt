@@ -5,10 +5,21 @@ import org.junit.Assert.*
 
 class OnlineTest {
     private fun obj(text:String)=Json.parseToJsonElement(text).jsonObject
-    @Test fun requireSecureBase(){
-        for(url in listOf("http://example.org","https://example.org/a?k=a","https://a@example.org","file:///tmp/abc"))
+    @Test fun validateBase(){
+        assertEquals("http://127.0.0.1:8080/v1",endpoint("http://127.0.0.1:8080/v1/"))
+        for(url in listOf("ftp://example.org","http://user@example.org","https://example.org/a?k=a","https://a@example.org","file:///tmp/abc"))
             assertTrue(runCatching{endpoint(url)}.isFailure)
         assertEquals("https://example.org/v1",endpoint("https://example.org/v1/"))
+    }
+    @Test fun datedReviews(){
+        val old=Json.decodeFromString(Patient.serializer(),"""{"name":"A","code":"A1","schedule":"AM"}""")
+        assertTrue(old.reviews.isEmpty())
+        val a=DialysisReview("2026-01-01",dryKg="50")
+        val b=a.copy(date="2026-01-02",dryKg="51")
+        val patient=old.withReview(a).withReview(b).withReview(a.copy(dryKg="49.5"))
+        assertEquals(listOf("51","49.5"),Desk().upsert(patient).people.single().reviews.map{it.dryKg})
+        assertEquals("AM",patient.schedule)
+        assertTrue(runCatching{Desk().upsert(patient.withReview(a.copy(dryKg="-1")))}.isFailure)
     }
     @Test fun paperIds(){
         val input=obj("""{"result":{"1":{"title":"A"},"2":{"title":"B"}}}""")

@@ -6,7 +6,16 @@ import java.util.UUID
 
 fun uid() = UUID.randomUUID().toString()
 fun today() = LocalDate.now().toString()
-@Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false)
+@Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false,
+    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList()){
+    fun withReview(row:DialysisReview)=copy(reviews=(reviews.filterNot{it.date==row.date}+row).sortedByDescending{it.date})
+    fun summary()=listOf(code,sex,age.takeIf{it.isNotBlank()}?.plus(" 岁").orEmpty(),schedule).filter{it.isNotBlank()}.joinToString("  ")
+}
+@Serializable data class DialysisReview(
+    val date:String=today(),val access:String="",val signs:String="",
+    val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
+    val anticoagulant:String="",val dryKg:String=""
+)
 @Serializable data class ResultRow(val key:String,val value:String,val unit:String)
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
@@ -16,7 +25,10 @@ fun today() = LocalDate.now().toString()
 @Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动") {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
     fun upsert(p:Patient):Desk {
-        require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写代号与编号"}
+        require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写姓名并检查档案编号"}
+        require(p.age.isBlank() || (p.age.all{it in '0'..'9'} && (p.age.toIntOrNull() ?: -1) in 0..150)){"年龄请填写 0 至 150 的整数"}
+        require(p.reviews.all{it.dryKg.isBlank() || (it.dryKg.matches(Regex("[0-9]+([.][0-9]+)?")) && it.dryKg.toDoubleOrNull()?.let{v->v.isFinite() && v>0}==true)}){"干体重请填写大于 0 的数字，单位 kg"}
+        require(p.firstDate.isBlank() || p.reviews.all{it.date>=p.firstDate}){"记录日期不能早于首次透析时间"}
         require(people.none {it.id!=p.id && it.code.equals(p.code,true)}){"编号已存在，请核对档案"}
         return copy(people=people.filterNot{it.id==p.id}+p)
     }

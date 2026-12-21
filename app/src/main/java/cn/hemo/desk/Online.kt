@@ -7,7 +7,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.io.IOException
 import java.io.ByteArrayOutputStream
-import javax.net.ssl.HttpsURLConnection
+import java.net.HttpURLConnection
 
 val channels=listOf("硅基流动","PG Gemini","Claude","OpenAI","自定义")
 val protocols=listOf("Chat Completions","Gemini 原生","Claude 原生")
@@ -20,8 +20,8 @@ fun defaults(name:String)=Channel(base=when(name){
 class OnlineError(message:String):IOException(message)
 fun endpoint(base:String):String{
     val url=runCatching{URI(base.trim())}.getOrNull()
-    if(url==null || url.scheme!="https" || url.host.isNullOrBlank() || url.rawUserInfo!=null || url.rawQuery!=null || url.rawFragment!=null)
-        throw OnlineError("请输入完整 HTTPS 接口地址，不含密钥、参数或用户信息")
+    if(url==null || url.scheme?.lowercase() !in setOf("http","https") || url.host.isNullOrBlank() || url.rawUserInfo!=null || url.rawQuery!=null || url.rawFragment!=null)
+        throw OnlineError("请输入完整 HTTP 或 HTTPS 接口地址，不含密钥、参数或用户信息")
     return url.toASCIIString().trimEnd('/')
 }
 fun explain(e:Throwable):String=when(e){
@@ -35,7 +35,7 @@ private class Status(val code:Int,val retry:String?):IOException()
 private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,String> = emptyMap()):JsonObject=withContext(Dispatchers.IO){
     for(attempt in 0..1){
         ensureActive()
-        val c=URI(url).toURL().openConnection() as HttpsURLConnection
+        val c=URI(url).toURL().openConnection() as HttpURLConnection
         try{
             c.connectTimeout=15000
             c.readTimeout=70000
