@@ -46,3 +46,4 @@ Remaining requirements: ...
 - R27 增加本机 PIN、Keystore 包装、SQLCipher、后台锁定、独立合成库、范围检查、审计及加密备份恢复。Room v1→v2 保留模型偏好并新增患者关联与审计表，未启用破坏性迁移。
 - R29 增加 Kotlin/Compose 工程、Gradle Wrapper、依赖锁、隐私扫描、GitHub Actions、Debug APK 和测试。无生产签名、网络权限、实际医学规则、提示词或来源变更。R25 仅有本地模型与知识任务分配偏好，外部调用未配置。
 - 本地 clean 构建、14 个主机测试与 lint 通过。构建命令、失败与修复、设备测试状态、APK 校验值和未验项见 TEST_PLAN.md。后续仍需人工工程验收、安全验证、医学审核和适用合规审批。
+- CI 修复：首轮 SDK 安装失败，显式指定 platform-tools，移除安装器对已下架 tools 的默认请求。详见 TEST_PLAN.md。

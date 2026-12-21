@@ -88,3 +88,7 @@
 | 隐私检查 | python3 scripts/check_privacy.py 检查跟踪文件路径和常见凭据特征。不能代替人工检查和独立安全审计 |
 
 APK 文件 app/build/outputs/apk/debug/app-debug.apk，SHA-256 为 `dea6b92d4bafd220929174d2941e85679a54fc69621aeacd59b9f733cc07ae94`。本地 Debug 签名与 CI 运行时签名可能不同，每次以实际产物为准。
+
+### GitHub Actions 排障记录
+
+私有仓库 PR #1，首轮 [50745671198](https://github.com/taoqiqi111/SmartHemodialysis/actions/runs/50745671198) 的静态隐私扫描成功，setup-android 默认尝试安装无法解析的旧版 tools 包，失败于 SDK 准备阶段，未产生 APK。工作流已改为显式安装 platform-tools，随后单独指定 platforms;android-35 和 build-tools;35.0.0。
