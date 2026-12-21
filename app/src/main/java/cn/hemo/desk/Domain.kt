@@ -71,6 +71,63 @@ fun combinePages(pages:List<String>):String{
     }
     return lines.joinToString("\n")
 }
+data class ParsedPatientDraft(val patient:Patient,val review:DialysisReview,val matchedCount:Int)
+fun parsePatientInfo(raw:String,current:Patient,currentReview:DialysisReview):ParsedPatientDraft{
+    var p=current
+    var r=currentReview
+    var count=0
+    fun normDate(text:String):String?{
+        val m=Regex("""(20\d{2}|19\d{2})\s*[年/\-.]\s*(\d{1,2})\s*[月/\-.]\s*(\d{1,2})""").find(text)?:return null
+        val (y,mo,d)=m.destructured
+        return runCatching{LocalDate.of(y.toInt(),mo.toInt(),d.toInt()).toString()}.getOrNull()
+    }
+    fun valueAfter(line:String,vararg labels:String):String?{
+        for(label in labels){
+            val regex=Regex("""(?:^|[\s,，;；])$label\s*[:：=]?\s*(.+)$""",RegexOption.IGNORE_CASE)
+            val m=regex.find(line)
+            if(m!=null){
+                val v=m.groupValues[1].trim().trim('，',',',';','；','。')
+                if(v.isNotBlank()) return v
+            }
+        }
+        return null
+    }
+    raw.lines().map{it.trim()}.filter{it.isNotBlank()}.forEach{line->
+        valueAfter(line,"患者姓名","姓名")?.let{v->
+            val clean=v.split(Regex("""\s+(?:性别|年龄|床号|编号|ID)""")).first().trim()
+            if(clean.isNotBlank()){p=p.copy(name=clean.take(40));count++}
+        }
+        if(line.contains("性别")){
+            when{
+                Regex("""性别\s*[:：]?\s*男""").containsMatchIn(line)->{p=p.copy(sex="男");count++}
+                Regex("""性别\s*[:：]?\s*女""").containsMatchIn(line)->{p=p.copy(sex="女");count++}
+            }
+        }
+        Regex("""年龄\s*[:：]?\s*(\d{1,3})\s*岁?""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.takeIf{it in 0..150}?.let{
+            p=p.copy(age=it.toString());count++
+        }
+        if(line.contains("首次透析")||line.contains("首透")||line.contains("开始透析")){
+            normDate(line)?.let{p=p.copy(firstDate=it);count++}
+        }else if(line.contains("记录日期")||line.contains("透析日期")||Regex("""^日期\s*[:：]""").containsMatchIn(line)){
+            normDate(line)?.let{r=r.copy(date=it);count++}
+        }
+        valueAfter(line,"透析班次","班次","排班")?.let{p=p.copy(schedule=it.take(80));count++}
+        valueAfter(line,"过敏史","背景","病史","备注")?.let{p=p.copy(history=it.take(500));count++}
+        valueAfter(line,"血管通路","通路")?.let{r=r.copy(access=it.take(120));count++}
+        valueAfter(line,"临床表现/体征","临床表现","体征","症状")?.let{r=r.copy(signs=it.take(300));count++}
+        valueAfter(line,"HDF\\s*频率","HDF频率")?.let{r=r.copy(hdf=it.take(80));count++}
+        valueAfter(line,"HD\\s*频率","HD频率")?.let{r=r.copy(hd=it.take(80));count++}
+        valueAfter(line,"HP\\s*频率","HP频率")?.let{r=r.copy(hp=it.take(80));count++}
+        valueAfter(line,"HDF\\s*型号","HDF型号")?.let{r=r.copy(hdfModel=it.take(80));count++}
+        valueAfter(line,"HD\\s*型号","HD型号","透析器型号","透析器")?.let{r=r.copy(hdModel=it.take(80));count++}
+        valueAfter(line,"抗凝剂","抗凝方式","抗凝")?.let{r=r.copy(anticoagulant=it.take(80));count++}
+        Regex("""干体重\s*[:：]?\s*(\d+(?:\.\d+)?)""").find(line)?.groupValues?.get(1)?.let{v->
+            if(v.toDoubleOrNull()?.let{it.isFinite()&&it>0}==true){r=r.copy(dryKg=v);count++}
+        }
+    }
+    if(p.firstDate.isNotBlank()&&r.date<p.firstDate) r=r.copy(date=p.firstDate)
+    return ParsedPatientDraft(p,r,count)
+}
 fun example():Desk{
     val p=Patient(code="SYNTH-01",name="示例甲",schedule="周一、三、五 · 上午",history="合成档案，仅供体验")
     val b=Patient(code="SYNTH-02",name="示例乙",schedule="周二、四、六 · 下午")

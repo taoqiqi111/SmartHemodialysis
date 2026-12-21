@@ -47,7 +47,6 @@ import androidx.compose.ui.platform.LocalContext
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
-        Banner("仅用于试排分类清单，记录不会生成医嘱。")
         if(list.any{!it.done}){
             var large by remember{mutableStateOf(true)}
             var show by remember{mutableStateOf(false)}

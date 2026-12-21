@@ -22,9 +22,77 @@ val kinds=listOf("化验","用药","复查","症状","透析")
 val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
 val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","笔记")
 @Composable fun PatientForm(p:Patient?,save:(Patient)->Unit){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
     var draft by remember(p?.id){mutableStateOf(p?:Patient(code="HD-"+uid().take(8).uppercase(),name=""))}
     var row by remember(p?.id){mutableStateOf(p?.reviews?.firstOrNull()?:DialysisReview())}
-    Banner("仅使用虚拟资料。档案编号自动生成，请勿录入真实身份信息。")
+    var pages by remember(p?.id){mutableStateOf(emptyList<Page>())}
+    var progress by remember(p?.id){mutableStateOf("")}
+    var notice by remember(p?.id){mutableStateOf("")}
+    var file by remember{mutableStateOf<File?>(null)}
+    var worker by remember{mutableStateOf<Job?>(null)}
+    fun load(uris:List<Uri>){
+        if(uris.isEmpty())return
+        if(uris.size>6){notice="每次最多选择 6 张图片";return}
+        worker=scope.launch{
+            notice=""
+            try{
+                val result=uris.mapIndexed{i,u->
+                    progress="正在本机识别  ${i+1} / ${uris.size}"
+                    scan(ctx,u)
+                }
+                pages=result
+                val raw=combinePages(pages.map{it.raw})
+                val parsed=parsePatientInfo(raw,draft,row)
+                draft=parsed.patient
+                row=parsed.review
+                val err=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
+                notice=when{
+                    err.isNotBlank()&&parsed.matchedCount==0->err
+                    parsed.matchedCount>0->"已识别并填入 ${parsed.matchedCount} 项，请核对后保存"
+                    else->"未匹配到档案字段，可展开识别文字对照录入"
+                }
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){notice="图片读取失败，请重新选择可访问的图片。"}
+            finally{progress="";file?.delete();file=null}
+        }
+    }
+    val cam=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->
+        file?.let{f->if(ok)load(listOf(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f)))else f.delete()}
+    }
+    val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
+    fun shoot(){
+        runCatching{
+            val f=File.createTempFile("profile_scan",".jpg",File(ctx.cacheDir,"camera").apply{mkdirs()})
+            file=f
+            cam.launch(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f))
+        }.onFailure{notice="无法打开相机，可从相册选择"}
+    }
+    CardArea{
+        Label("拍照识别导入",16,bold=true)
+        if(progress.isEmpty()){
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                OutlinedButton({shoot()}){
+                    Icon(Icons.Outlined.PhotoCamera,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("拍照识别")
+                }
+                OutlinedButton({album.launch(arrayOf("image/*"))}){
+                    Icon(Icons.Outlined.PhotoLibrary,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("相册导入")
+                }
+            }
+        }else{
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton({worker?.cancel()}){Text("$progress  ·  取消")}
+        }
+        if(notice.isNotBlank())Label(notice,13,Ocean)
+        pages.forEach{pg->
+            Picture(pg.bytes)
+            Selection(pg.raw)
+        }
+    }
     CardArea{
         Label("基本信息",18,bold=true)
         Field("姓名",draft.name){draft=draft.copy(name=it)}
@@ -33,8 +101,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         Field("年龄（岁）",draft.age){draft=draft.copy(age=it.trim())}
         DateField("首次透析时间",draft.firstDate){draft=draft.copy(firstDate=it)}
         if(draft.firstDate.isNotBlank()) TextButton({draft=draft.copy(firstDate="")}){Text("清除首次透析时间")}
-        if(!p?.schedule.isNullOrBlank()) Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
-        if(!p?.history.isNullOrBlank()) Field("背景、过敏史与备注",draft.history,true){draft=draft.copy(history=it)}
+        if(draft.schedule.isNotBlank()||!p?.schedule.isNullOrBlank()) Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
+        if(draft.history.isNotBlank()||!p?.history.isNullOrBlank()) Field("背景、过敏史与备注",draft.history,true){draft=draft.copy(history=it)}
     }
     CardArea{
         Label("透析记录",18,bold=true)
@@ -130,7 +198,6 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         when(mode){"拍照"->shoot();"相册"->album.launch(arrayOf("image/*"));"分享"->sharedUri?.let{load(listOf(it))}}
     }
     if((lab||doc)&&existing==null){
-        Banner(if(lab)"每次选择同一份虚拟报告，最多 6 页。文字识别可能漏项或错行，请逐项核对。" else "可粘贴文字、链接或识别截图。多张图按选择顺序合并，仅保存可见内容，链接不会自动下载。")
         if(progress.isEmpty()){
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 OutlinedButton({shoot()}){Text("拍照")}

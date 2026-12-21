@@ -155,7 +155,6 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}
                     }
                     "设置"->{
-                        Banner("SmartHemodialysis  0.1.5  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
                         CardArea{
                             Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 Europe PMC",Icons.Outlined.Settings){push("接口配置")}
                         }
