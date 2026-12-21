@@ -20,7 +20,7 @@ def find(label, click=False):
             continue
         raw=shell('cat','/sdcard/ui.xml')
         root=ET.fromstring(raw)
-        if "System UI isn" in raw and "Wait" in raw:
+        if ("System UI isn" in raw or "Process system isn" in raw) and "Wait" in raw:
             for el in root.iter("node"):
                 if el.get("text")=="Wait":
                     x,y,u,v=map(int,re.findall(r"\d+",el.get("bounds")))

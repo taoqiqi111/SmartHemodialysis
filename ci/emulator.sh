@@ -38,8 +38,8 @@ adb shell input keyevent 82
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb shell wm size 810x1800
-adb shell wm density 315
+adb shell wm size 720x1600
+adb shell wm density 280
 sleep 10
 adb install -r -t "$1"
 mkdir -p checks
