@@ -8,14 +8,24 @@ if [[ -z "$image" ]]; then
 fi
 echo "Selected $image"
 test -n "$image"
-sdkmanager "platform-tools" "emulator" "$image"
+sdkmanager "$image"
 adb version
-echo no | avdmanager create avd -f -n testDesk -k "$image" -d pixel_5
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd -f -n testDesk -k "$image" -d pixel_5 -p "$ANDROID_AVD_HOME/testDesk.avd"
+if [[ ! -f "$ANDROID_AVD_HOME/testDesk.ini" ]]; then
+  printf 'avd.ini.encoding=UTF-8\npath=%s/testDesk.avd\ntarget=android-37\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/testDesk.ini"
+fi
+ls -la "$ANDROID_AVD_HOME/testDesk.avd"
+emulator -list-avds
 sudo chown "$USER" /dev/kvm
 "$ANDROID_HOME/emulator/emulator" -avd testDesk -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none -cores 2 -memory 2304 > /tmp/device.log 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
-timeout 200 adb wait-for-device || { tail -100 /tmp/device.log; exit 1; }
+sleep 6
+kill -0 "$pid" || { cat /tmp/device.log; exit 1; }
+timeout 120 adb wait-for-device || { tail -100 /tmp/device.log; exit 1; }
 timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
 sleep 5
 adb shell input keyevent 82
