@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 image="system-images;android-37;google_apis;x86_64"
-sdkmanager "platform-tools" "emulator" "$image" > /tmp/sdk-setup.log
+sdkmanager --channel=3 "platform-tools" "emulator" "$image"
 echo no | avdmanager create avd -f -n testDesk -k "$image" -d pixel_5
 sudo chown "$USER" /dev/kvm
 "$ANDROID_HOME/emulator/emulator" -avd testDesk -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-back none -camera-front none -cores 2 -memory 2304 > /tmp/device.log 2>&1 &
