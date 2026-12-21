@@ -79,15 +79,15 @@ private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,Str
 }
 private fun JsonObject.str(key:String)=get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
 private fun JsonObject.arr(key:String)=get(key)?.jsonArray.orEmpty().map{it.jsonObject}
-data class Paper(val id:String,val title:String,val journal:String,val date:String){
+data class PubMedEntry(val id:String,val title:String,val journal:String,val date:String){
     val link get()="https://pubmed.ncbi.nlm.nih.gov/$id/"
 }
 fun parsePapers(data:JsonObject,ids:List<String>)=ids.mapNotNull{id->
     if(!id.matches(Regex("[0-9]+")))return@mapNotNull null
     val item=data["result"]?.jsonObject?.get(id)?.jsonObject?:return@mapNotNull null
-    item.str("title").takeIf{it.isNotBlank()}?.let{Paper(id,it,item.str("source"),item.str("pubdate"))}
+    item.str("title").takeIf{it.isNotBlank()}?.let{PubMedEntry(id,it,item.str("source"),item.str("pubdate"))}
 }
-suspend fun papers(query:String):List<Paper>{
+suspend fun papers(query:String):List<PubMedEntry>{
     val base="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
     val term=URLEncoder.encode(query.trim(),"UTF-8")
     val search=http(base+"esearch.fcgi?db=pubmed&retmode=json&retmax=8&sort=relevance&term="+term)

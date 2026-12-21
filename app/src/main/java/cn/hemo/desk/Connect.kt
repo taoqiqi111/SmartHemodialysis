@@ -91,7 +91,7 @@ private class RequestState(private val scope:CoroutineScope){
     var mode by remember{mutableStateOf("医学检索")}
     var query by remember{mutableStateOf("")}
     var question by remember{mutableStateOf("")}
-    var results by remember{mutableStateOf(emptyList<Paper>())}
+    var results by remember{mutableStateOf(emptyList<PubMedEntry>())}
     var response by remember{mutableStateOf("")}
     var approval by remember{mutableStateOf(false)}
     val cfg=d.connections[d.activeChannel]
