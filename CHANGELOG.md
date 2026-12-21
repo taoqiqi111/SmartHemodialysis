@@ -47,3 +47,4 @@ Remaining requirements: ...
 - R29 增加 Kotlin/Compose 工程、Gradle Wrapper、依赖锁、隐私扫描、GitHub Actions、Debug APK 和测试。无生产签名、网络权限、实际医学规则、提示词或来源变更。R25 仅有本地模型与知识任务分配偏好，外部调用未配置。
 - 本地 clean 构建、14 个主机测试与 lint 通过。构建命令、失败与修复、设备测试状态、APK 校验值和未验项见 TEST_PLAN.md。后续仍需人工工程验收、安全验证、医学审核和适用合规审批。
 - CI 修复：首轮 SDK 安装失败，显式指定 platform-tools，移除安装器对已下架 tools 的默认请求。详见 TEST_PLAN.md。
+- T29 复验：API 28 软件模拟器完成安装、锁定与重开、合成建档及归档恢复，仪器测试 1 通过。独立冷启动首次等待超时，随后确认锁屏界面并重复冷启动验证。耗时不作为真机性能结论。

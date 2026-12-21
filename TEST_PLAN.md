@@ -92,3 +92,22 @@ APK 文件 app/build/outputs/apk/debug/app-debug.apk，SHA-256 为 `dea6b92d4baf
 ### GitHub Actions 排障记录
 
 私有仓库 PR #1，首轮 [50745671198](https://github.com/taoqiqi111/SmartHemodialysis/actions/runs/50745671198) 的静态隐私扫描成功，setup-android 默认尝试安装无法解析的旧版 tools 包，失败于 SDK 准备阶段，未产生 APK。工作流已改为显式安装 platform-tools，随后单独指定 platforms;android-35 和 build-tools;35.0.0。
+
+### API 28 设备测试
+
+在干净的 AOSP Android 9 x86_64 软件模拟器执行，App 和测试 APK 均通过 adb install -r -t 安装。前两次仪器测试在 120 秒的首次解锁等待期内未进入首页。最终测试单独运行，对密钥派生两处使用最多 600 秒的等待并降低轮询频率，保留原始加密成本与所有业务断言。
+
+```text
+adb shell am instrument -w -r cn.smarthemodialysis.app.test/androidx.test.runner.AndroidJUnitRunner
+cn.smarthemodialysis.app.OfflineFlowTest.encryptedOfflineLifecycle
+Time: 415.622
+OK (1 test)
+```
+
+断言覆盖禁止联网权限、首次设置 PIN、加密建库、合成建档、归档、锁定、主库及同名附属文件未含明文 SQLite 文件头和测试姓名、重新解锁、查找归档、恢复至可编辑。设备 UI 测试使用 Compose 语义操作。未把一次字节抽查当作完整安全证明。
+
+单独冷启动时 am start -W -S 等待 12173 ms 返回 timeout。随后 dumpsys 与 UI Automator 确认 MainActivity 获得焦点且显示解锁界面。再执行 am force-stop 后 am start，并通过 UI Automator 等待「解锁工作区」成功。软件模拟器速度不足以评价实体设备性能，真机冷启动、PIN 响应、屏幕旋转及无障碍仍需复验。
+
+### 远程验证入口
+
+[PR #1](https://github.com/taoqiqi111/SmartHemodialysis/pull/1) 的 Checks 记录每次推送触发的结果。CI 在 GitHub 托管环境重新构建 Debug APK 并验证签名，测试报告和 APK 校验值见对应运行的 Artifacts。CI 编译仪器测试包，设备执行记录来自上面的本地模拟器。首次 SDK 修复后的运行编号为 [50745838960](https://github.com/taoqiqi111/SmartHemodialysis/actions/runs/50745838960)。最终审核以 PR 最新提交的检查结果为准。
