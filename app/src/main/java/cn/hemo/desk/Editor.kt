@@ -1,0 +1,162 @@
+package cn.hemo.desk
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.*
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.*
+import java.io.File
+
+val kinds=listOf("化验","用药","复查","症状","透析")
+val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
+val bookGroups=listOf("公众号","指南","说明书","临床经验","笔记")
+@Composable fun PatientForm(p:Patient?,save:(Patient)->Unit){
+    var draft by remember{mutableStateOf(p?:Patient(code="",name=""))}
+    Banner("仅创建虚拟档案。编号必须唯一，勿输入真实姓名或身份信息。")
+    CardArea{
+        Field("档案编号",draft.code){draft=draft.copy(code=it)}
+        Field("演示代号",draft.name){draft=draft.copy(name=it)}
+        Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
+        Field("背景、过敏史与备注",draft.history,true){draft=draft.copy(history=it)}
+    }
+    ButtonBar("保存档案",Icons.Outlined.Check){save(draft.copy(code=draft.code.trim(),name=draft.name.trim()))}
+    if(p!=null)OutlinedButton({save(p.copy(archived=!p.archived))}){Text(if(p.archived)"恢复档案" else "归档，保留历史记录")}
+}
+@Composable fun Picture(bytes:ByteArray){
+    val bitmap by produceState<android.graphics.Bitmap?>(null,bytes){
+        value=withContext(Dispatchers.Default){BitmapFactory.decodeByteArray(bytes,0,bytes.size)}
+    }
+    var large by remember{mutableStateOf(false)}
+    bitmap?.let{b->
+        Label(if(large)"点图片缩小，可横向拖动" else "点图片放大核对",13,Ocean)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())){
+            Image(b.asImageBitmap(),"来源图片",Modifier.width(if(large)720.dp else 290.dp).aspectRatio(b.width.toFloat()/b.height).clickable{large=!large})
+        }
+    }
+}
+@Composable fun RecordForm(
+    kind:String,owner:String,existing:Record?,mode:String,sharedText:String,sharedUri:Uri?,
+    submit:(Record,Map<String,ByteArray>)->Unit
+){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val lab=kind=="化验"
+    val doc=kind=="资料"
+    var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=if(lab)"化验报告" else "",
+        group=when(kind){"化验"->"未标明";"用药"->medGroups.first();"资料"->bookGroups.first();else->""},
+        notes=sharedText.takeIf{doc}.orEmpty()))}
+    var input by remember{mutableStateOf(r.rows.joinToString("\n"){it.key+" "+it.value+" "+it.unit})}
+    var pages by remember{mutableStateOf(emptyList<Page>())}
+    var progress by remember{mutableStateOf("")}
+    var warning by remember{mutableStateOf("")}
+    var confirm by remember{mutableStateOf(false)}
+    var file by remember{mutableStateOf<File?>(null)}
+    var worker by remember{mutableStateOf<Job?>(null)}
+    fun load(uris:List<Uri>){
+        if(uris.isEmpty())return
+        if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
+        worker=scope.launch{
+            warning=""
+            try{
+                val result=uris.mapIndexed{i,u->
+                    progress="正在本机识别  ${i+1} / ${uris.size}"
+                    scan(ctx,u)
+                }
+                pages=result
+                val raw=combinePages(pages.map{it.raw})
+                warning=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
+                if(lab){
+                    input=suggestions(raw)
+                    if(input.isBlank())warning+=" 未提取到完整行，请对照图片补录数值和单位。"
+                }else{
+                    r=r.copy(notes=raw,title=r.title.ifBlank{raw.lineSequence().firstOrNull().orEmpty().take(50)})
+                }
+                confirm=false
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){warning="图片读取失败，请重新选择可访问的图片。"}
+            finally{progress="";file?.delete();file=null}
+        }
+    }
+    val cam=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->
+        file?.let{f->if(ok)load(listOf(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f)))else f.delete()}
+    }
+    val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
+    fun shoot(){
+        runCatching{
+            val f=File.createTempFile("scan",".jpg",File(ctx.cacheDir,"camera").apply{mkdirs()})
+            file=f
+            cam.launch(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f))
+        }.onFailure{warning="无法打开相机，可从相册选择"}
+    }
+    LaunchedEffect(Unit){
+        when(mode){"拍照"->shoot();"相册"->album.launch(arrayOf("image/*"));"分享"->sharedUri?.let{load(listOf(it))}}
+    }
+    if((lab||doc)&&existing==null){
+        Banner(if(lab)"每次选择同一份虚拟报告，最多 6 页。文字识别可能漏项或错行，请逐项核对。" else "可粘贴文字、链接或识别截图。多张图按选择顺序合并，仅保存可见内容，链接不会自动下载。")
+        if(progress.isEmpty()){
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                OutlinedButton({shoot()}){Text("拍照")}
+                OutlinedButton({album.launch(arrayOf("image/*"))}){Text("选择图片")}
+            }
+        }else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton({worker?.cancel()}){Text("$progress  ·  取消")}
+            return
+        }
+        if(warning.isNotBlank())Label(warning,14,Peach)
+        pages.forEach{pg->
+            Picture(pg.bytes)
+            if(lab)Selection(pg.raw)
+        }
+    }
+    CardArea{
+        DateField(when(kind){"化验"->"采样日期";"复查"->"计划日期";"资料"->"收藏日期";else->"记录日期"},r.date){r=r.copy(date=it)}
+        Field(when(kind){"用药"->"药名与规格";"复查"->"复查项目";"症状"->"症状";else->"标题"},r.title){r=r.copy(title=it)}
+        when(kind){
+            "化验"->{
+                Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it)}
+                Label("每行一项，项目名内不留空格，例如 Hb 100 g/L。不同单位分开对比。",13,Muted)
+                Field("项目 数值 单位",input,true){input=it;confirm=false}
+            }
+            "资料"->{
+                Choices(bookGroups,r.group){r=r.copy(group=it)}
+                Field("作者、公众号或链接",r.source){r=r.copy(source=it)}
+                Field("标签",r.tags){r=r.copy(tags=it)}
+            }
+            "用药"->Choices(medGroups,r.group){r=r.copy(group=it)}
+        }
+        Field(when(kind){"用药"->"用量、频次、时间与途径（仅模拟）";"资料"->"原文 / 摘录";"透析"->"时长、体重、超滤量与血压";"症状"->"发作时间、表现与经过";else->"备注"},r.notes,true){r=r.copy(notes=it)}
+        if(lab||doc||kind=="用药"){
+            Row(Modifier.fillMaxWidth().clickable{confirm=!confirm},verticalAlignment=Alignment.CenterVertically){
+                Checkbox(confirm,{confirm=it})
+                Label(if(doc)"已核对摘录，无敏感信息" else "已核对演示档案、日期与内容",14)
+            }
+        }
+    }
+    ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
+        if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,0).show()}
+        else try{
+            val out=r.copy(rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
+                source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
+            submit(out,pages.associate{it.id to it.bytes})
+        }catch(e:IllegalArgumentException){android.widget.Toast.makeText(ctx,e.message,1).show()}
+    }
+}
+@Composable fun Selection(raw:String){
+    var show by remember{mutableStateOf(false)}
+    if(raw.isNotBlank()){
+        TextButton({show=!show}){Text(if(show)"收起识别文字" else "查看识别文字")}
+        if(show)androidx.compose.foundation.text.selection.SelectionContainer{Label(raw,14)}
+    }
+}

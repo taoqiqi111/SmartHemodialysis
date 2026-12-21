@@ -1,0 +1,176 @@
+package cn.hemo.desk
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.*
+
+class MainActivity:ComponentActivity(){
+    private val model by viewModels<DeskModel>()
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val share=intent.action==Intent.ACTION_SEND
+        val incoming=if(share) intent.getStringExtra(Intent.EXTRA_TEXT)?.take(50000).orEmpty() else ""
+        @Suppress("DEPRECATION")
+        val uri=if(share && intent.type?.startsWith("image/")==true)
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.takeIf{it.scheme=="content" && it.authority!=packageName+".files"} else null
+        setContent{
+            MaterialTheme(colorScheme=lightColorScheme(primary=Ocean,onPrimary=White,background=Paper,surface=White,onSurface=Ink)){
+                val d=model.data
+                if(d==null)Box(Modifier.fillMaxSize().background(Paper),contentAlignment=Alignment.Center){
+                    if(model.error.isEmpty())CircularProgressIndicator() else Label(model.error)
+                }else DeskApp(model,d,incoming,uri)
+            }
+        }
+    }
+}
+data class Screen(val page:String,val pid:String="",val rid:String="",val mode:String="")
+val tabs=listOf("首页","患者","AI 助手","知识库","设置")
+val navIcons=listOf(Icons.Outlined.Home,Icons.Outlined.PeopleOutline,Icons.Outlined.AutoAwesome,Icons.Outlined.MenuBook,Icons.Outlined.Settings)
+val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","已完成")
+@Composable fun DeskApp(vm:DeskModel,d:Desk,share:String,uri:Uri?){
+    val ctx=LocalContext.current
+    var stack by remember{mutableStateOf(if(share.isNotEmpty()||uri!=null)listOf(Screen("知识库"),Screen("资料",mode="分享"))else listOf(Screen("首页")))}
+    val s=stack.last()
+    val p=d.people.find{it.id==s.pid}
+    val rec=d.records.find{it.id==s.rid&&it.owner==s.pid}
+    val active=d.people.filterNot{it.archived}
+    fun push(page:String,pid:String="",rid:String="",mode:String=""){stack=stack+Screen(page,pid,rid,mode)}
+    fun root(page:String){stack=listOf(Screen(page))}
+    fun back(){if(stack.size>1)stack=stack.dropLast(1) else root("首页")}
+    fun select(person:Patient){push("患者详情",person.id)}
+    fun open(r:Record){push("记录详情",r.owner,r.id)}
+    fun notify(msg:String){Toast.makeText(ctx,msg,Toast.LENGTH_LONG).show()}
+    fun nav(page:String){
+        when(page){
+            in tabs->root(page)
+            "拍照","相册","用药","复查","症状"->push("选择患者",mode=page)
+            else->push(page)
+        }
+    }
+    BackHandler(stack.size>1||s.page!="首页"){if(!vm.busy)back()}
+    var reset by remember{mutableStateOf(false)}
+    if(vm.error.isNotEmpty())AlertDialog(onDismissRequest={vm.error=""},text={Text(vm.error)},confirmButton={TextButton({vm.error=""}){Text("关闭")}})
+    if(reset)AlertDialog(onDismissRequest={reset=false},title={Text("清空全部演示记录？")},text={Text("本机档案、图片与知识库将一并清空，无法撤销。")},confirmButton={TextButton({reset=false;vm.write(Desk(),reset=true){root("首页")}}){Text("清空")}},dismissButton={TextButton({reset=false}){Text("取消")}})
+    Scaffold(containerColor=Paper,topBar={
+        Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().padding(start=if(stack.size==1)20.dp else 4.dp,end=18.dp).heightIn(min=54.dp),
+            verticalAlignment=Alignment.CenterVertically){
+            if(stack.size>1)IconButton({back()}){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Ink)}
+            else if(s.page=="首页"){Icon(Icons.Outlined.WaterDrop,null,tint=Teal);Spacer(Modifier.width(6.dp))}
+            Label(when(s.page){"首页"->"智慧血透";"记录详情"->rec?.kind?:"详情";else->s.page},19,Ink,true,Modifier.weight(1f))
+            Pill("离线体验版")
+        }
+    },bottomBar={
+        if(stack.size==1)NavigationBar(containerColor=White,tonalElevation=0.dp){
+            tabs.forEachIndexed{i,t->NavigationBarItem(selected=s.page==t,onClick={root(t)},icon={Icon(navIcons[i],null)},
+                label={Text(t,fontSize=12.sp,maxLines=1)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Ocean,indicatorColor=Color(0xFFE0EDF6),selectedTextColor=Ocean,unselectedIconColor=Muted))}
+        }
+    }){insets->
+        key(s){
+            Column(Modifier.padding(insets).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=8.dp),
+                verticalArrangement=Arrangement.spacedBy(12.dp)){
+                if(p!=null&&s.page!="患者详情")Label(p.name+"   ·   "+p.code,15,Ocean,true)
+                when(s.page){
+                    "首页"->Dashboard(d,::nav,::select,::open){
+                        if(d.people.isEmpty()){val sample=example();vm.write(sample.copy(records=sample.records+d.records))}
+                        else notify("请在患者列表中恢复已归档的档案")
+                    }
+                    "患者","选择患者"->{
+                        var search by remember{mutableStateOf("")}
+                        var archive by remember{mutableStateOf(false)}
+                        if(s.mode.isNotEmpty())Label("选择档案后继续"+s.mode,16,bold=true)
+                        Field("搜索代号、编号或班次",search){search=it}
+                        if(s.page=="患者")Choices(listOf("使用中","已归档"),if(archive)"已归档" else "使用中"){archive=it=="已归档"}
+                        ButtonBar("新建演示档案",Icons.Outlined.PersonAdd){push("新建档案")}
+                        val found=d.people.filter{it.archived==archive&&(it.name+it.code+it.schedule).contains(search,true)}
+                        if(found.isEmpty())Empty("未找到对应档案。")
+                        else CardArea{found.forEach{a->PersonRow(a){
+                            if(archive)push("编辑档案",a.id)
+                            else if(s.mode.isEmpty())select(a)
+                            else push(if(s.mode=="拍照"||s.mode=="相册")"化验" else s.mode,a.id,mode=s.mode)
+                        }}}
+                    }
+                    "新建档案","编辑档案"->PatientForm(p){a->
+                        runCatching{d.upsert(a)}.onSuccess{vm.write(it){
+                            if(a.archived)root("患者")else if(stack.dropLast(1).last().page=="选择患者")back()
+                            else stack=listOf(Screen("患者"),Screen("患者详情",a.id))
+                        }}.onFailure{notify(it.message.orEmpty())}
+                    }
+                    "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
+                    "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
+                        vm.write(d.save(change)){back()}
+                    })
+                    in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri){r,pics->
+                        runCatching{d.save(r)}.onSuccess{new->vm.write(new,pics){
+                            notify("已保存在本机")
+                            stack=if(r.kind=="资料")listOf(Screen("知识库"),Screen("记录详情","",r.id))
+                                else listOf(Screen("患者"),Screen("患者详情",r.owner))
+                        }}.onFailure{notify(it.message?:"核对记录后重试")}
+                    }
+                    in taskFilters->{
+                        var filter by remember{mutableStateOf(s.page)}
+                        Choices(taskFilters,filter){filter=it}
+                        val records=d.records.filter{r->r.kind=="复查"&&active.any{it.id==r.owner}&&when(filter){
+                            "已完成"->r.done
+                            "今日复查"->!r.done&&r.date==today()
+                            "七天内"->!r.done&&r.date>=today()&&r.date<=java.time.LocalDate.now().plusDays(6).toString()
+                            "已逾期"->!r.done&&r.date<today()
+                            else->!r.done
+                        }}.sortedBy{it.date}
+                        if(records.isEmpty())Empty("该范围内暂无复查记录。")
+                        else CardArea{records.forEach{r->TaskRow(d,r){open(r)}}}
+                        ButtonBar("添加复查",Icons.Outlined.Add){nav("复查")}
+                    }
+                    "知识库","AI 助手"->{
+                        val assistant=s.page=="AI 助手"
+                        if(assistant){
+                            Banner("本版未连接 AI 服务。可查询本机已保存的资料，结果仅为原文匹配，不生成诊断、用药或剂量建议。")
+                            ButtonBar("记录症状",Icons.Outlined.EditNote){nav("症状")}
+                            Group("本地原文检索")
+                        } else ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
+                        var q by remember{mutableStateOf("")}
+                        Field("搜索原文、标题与标签，空格分词",q){q=it}
+                        var group by remember{mutableStateOf("全部")}
+                        Choices(listOf("全部")+bookGroups,group){group=it}
+                        val books=excerpts(d.records,q).filter{group=="全部"||it.group==group}
+                        if(books.isEmpty())Empty("暂无匹配资料。支持通过系统分享导入单张图片或文字。")
+                        books.forEach{r->CardArea{
+                            Pill(r.group)
+                            Item(r.title,r.notes.ifBlank{r.source},Icons.Outlined.Article){open(r)}
+                            if(r.tags.isNotBlank())Label(r.tags,13,Ocean)
+                        }}
+                    }
+                    "设置"->{
+                        Banner("智慧血透  0.1.1  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
+                        CardArea{
+                            Label("本机数据",17,bold=true)
+                            Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
+                            Label("本地保存，设备密钥加密。卸载会丢失记录。无云同步或自动备份。",14,Muted)
+                            Item("清空全部演示数据","包括收藏的知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
+                        }
+                        CardArea{
+                            Label("功能状态",17,bold=true)
+                            Label("中文图片识别  ·  内置离线模型")
+                            Label("AI、联网检索、自动审方、危急值监测、系统复查通知尚未启用。",14,Muted)
+                        }
+                    }
+                }
+                Label("仅供合成数据体验  ·  不用于诊疗",12,Muted,modifier=Modifier.align(Alignment.CenterHorizontally).padding(vertical=12.dp))
+            }
+        }
+    }
+    if(vm.busy)androidx.compose.ui.window.Dialog(onDismissRequest={}){CircularProgressIndicator()}
+}

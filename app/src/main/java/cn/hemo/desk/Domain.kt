@@ -1,0 +1,74 @@
+package cn.hemo.desk
+
+import kotlinx.serialization.Serializable
+import java.time.LocalDate
+import java.util.UUID
+
+fun uid() = UUID.randomUUID().toString()
+fun today() = LocalDate.now().toString()
+@Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false)
+@Serializable data class ResultRow(val key:String,val value:String,val unit:String)
+@Serializable data class Record(
+    val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
+    val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String=""
+)
+@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList()) {
+    fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
+    fun upsert(p:Patient):Desk {
+        require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写代号与编号"}
+        require(people.none {it.id!=p.id && it.code.equals(p.code,true)}){"编号已存在，请核对档案"}
+        return copy(people=people.filterNot{it.id==p.id}+p)
+    }
+    fun save(r:Record):Desk {
+        require(r.title.isNotBlank()){"请填写标题"}
+        require(runCatching{LocalDate.parse(r.date)}.isSuccess){"请检查日期，格式为 yyyy-MM-dd"}
+        require(if(r.kind=="资料") r.owner=="" else people.any{it.id==r.owner&&!it.archived}){"请先选择有效的演示档案"}
+        require(records.none{it.id==r.id && (it.owner!=r.owner || it.kind!=r.kind)}){"记录归属不一致"}
+        if(r.kind=="化验"){
+            require(r.rows.isNotEmpty()){"请录入并核对至少一项化验"}
+            require(r.rows.distinctBy{it.key}.size==r.rows.size){"存在同名项目，请补充标本或检测方法区分"}
+            require(records.none{it.id!=r.id && it.owner==r.owner && it.date==r.date && it.group==r.group && it.rows==r.rows}){"相同化验已保存，请核对日期与阶段"}
+        }
+        return copy(records=listOf(r)+records.filterNot{it.id==r.id})
+    }
+}
+fun parseLabs(text:String):List<ResultRow> = text.lines().filter{it.isNotBlank()}.mapIndexed { index, line ->
+    val pieces=line.trim().split(Regex("[,，|\\s]+"),limit=3)
+    require(pieces.size==3 && pieces[2].isNotBlank() && pieces[1].matches(Regex("[<>≤≥]?[+-]?[0-9]+(\\.[0-9]+)?"))){"第 ${index+1} 行请按「项目 数值 单位」填写"}
+    ResultRow(pieces[0],pieces[1],pieces[2])
+}
+// Only suggest rows containing an explicit unit. Review the source before saving.
+fun suggestions(raw:String):String {
+    val pattern=Regex("""^\s*(?:[0-9]+[.)、]\s*)?([\p{L}][\p{L}0-9()（）.\-+%]{0,28})\s+([<>≤≥]?[+-]?[0-9]+(?:\.[0-9]+)?)\s*([a-zA-Zμµ×%‰/0-9^·⁹¹²]+)(?:\s.*)?$""")
+    return raw.lines().mapNotNull { line->pattern.matchEntire(line.trim())?.let { m->
+        val (key,value,unit)=m.destructured
+        if(unit.any{it.isLetter() || it=='%'}) "$key $value $unit" else null
+    }}.joinToString("\n")
+}
+fun excerpts(items:List<Record>,query:String):List<Record>{
+    val terms=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
+    return items.filter{r->r.kind=="资料" && terms.all{t->listOf(r.title,r.group,r.source,r.notes,r.tags).any{it.contains(t,true)}}}
+}
+fun combinePages(pages:List<String>):String{
+    val lines=mutableListOf<String>()
+    pages.forEach { page->
+        val more=page.trim().lines().filter{it.isNotBlank()}
+        val n=(minOf(lines.size,more.size) downTo 2).firstOrNull{lines.takeLast(it)==more.take(it)}?:0
+        lines.addAll(more.drop(n))
+    }
+    return lines.joinToString("\n")
+}
+fun example():Desk{
+    val p=Patient(code="SYNTH-01",name="示例甲",schedule="周一、三、五 · 上午",history="合成档案，仅供体验")
+    val b=Patient(code="SYNTH-02",name="示例乙",schedule="周二、四、六 · 下午")
+    val now=LocalDate.now()
+    return Desk(listOf(p,b),listOf(
+        Record(owner=p.id,kind="复查",title="核对本月化验报告"),
+        Record(owner=b.id,kind="复查",date=now.plusDays(2).toString(),title="整理透析记录"),
+        Record(owner=p.id,kind="症状",title="透析中腹部不适",notes="合成事件，待记录时间和处理经过")
+    )+listOf("102","109","106").mapIndexed{i,v->
+        Record(owner=p.id,kind="化验",title="月度化验",group="透析前",date=now.minusMonths((2-i).toLong()).toString(),
+            rows=parseLabs("Hb $v g/L\n血钾 ${listOf("4.4","4.6","4.5")[i]} mmol/L\n白蛋白 ${34+i} g/L"))
+    })
+}
