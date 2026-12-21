@@ -79,3 +79,7 @@ sha256sum app/build/outputs/apk/debug/app-debug.apk
 ## 0.1.0-rebuild01 · 应用重建
 
 新版从 P0-1 安全基础分支出发，删除旧 Workbench.kt，重新实现 ClinicalWorkspace.kt：独立首页、患者目录、AI 助手状态页、知识库状态页、设置导航。保留加密存储、患者档案编辑、PIN、备份与模型偏好实现；无 schema 变化，不删除旧数据。旧分支保留以便回滚。版本为仅合成数据开发版，尚未通过新版构建与临床验证。
+
+## 0.1.0-network01 · OpenAI 合成连接测试
+
+新增 INTERNET / ACCESS_NETWORK_STATE，继续禁止明文 HTTP。AI 助手 → 管理候选模型 → OpenAI 连接测试，填写本人控制且获批准的 HTTPS `/openai/probe` 地址和独立探测令牌；确认仅合成测试后发起请求。`server/README.md` 提供自有后端部署说明。OpenAI Key 与模型 ID 仅由服务端环境变量配置，App 不接触官方 Key。测试配置仅当前页面内存，退出后重新输入；不进入患者数据库或备份。未部署后端、未配置官方 Key、未验证真实接口或新版 APK；临床分析、其他 provider、完整 R25/P0-5 仍待实现。当前仅供合成数据工程测试。

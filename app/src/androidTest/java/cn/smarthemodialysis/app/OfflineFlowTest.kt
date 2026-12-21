@@ -36,7 +36,7 @@ class OfflineFlowTest {
     @Test fun encryptedOfflineLifecycle() {
         val app = compose.activity.applicationContext
         assertFalse("Requires clean test installation", EncryptedStore.exists(app))
-        assertEquals(PackageManager.PERMISSION_DENIED, app.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED, app.checkSelfPermission(Manifest.permission.INTERNET))
         val pin = "29813746"
         val fields = compose.onAllNodes(hasSetTextAction())
         fields[0].performTextReplacement(pin)
