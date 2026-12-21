@@ -202,8 +202,8 @@ private fun AssistantLanding(configure: () -> Unit) {
         Text("临床辅助与医学研究", style = MaterialTheme.typography.headlineSmall)
         Status("综合分析 / 症状鉴别 / 患者问答", "未启用 · P0-6",
             "当前没有可用的循证检索、模型能力验证或患者分析接口。不会生成诊断、剂量或处方。")
-        Status("API 渠道", "仅本机偏好 · P0-5",
-            "可管理候选模型别名及 ID；不连接外部服务，不上传患者资料。")
+        Status("API 渠道", "OpenAI 合成测试 · P0-5 部分实现",
+            "可管理候选模型 ID，并通过自有 HTTPS 服务测试 OpenAI；不上传患者资料。")
         Button(configure, Modifier.fillMaxWidth()) { Text("管理候选模型") }
         Text("紧急症状应依照临床急救流程处理，不等待 AI。")
     }

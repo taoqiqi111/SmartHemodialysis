@@ -111,3 +111,7 @@ OK (1 test)
 ### 远程验证入口
 
 [PR #1](https://github.com/taoqiqi111/SmartHemodialysis/pull/1) 的 Checks 记录每次推送触发的结果。CI 在 GitHub 托管环境重新构建 Debug APK 并验证签名，测试报告和 APK 校验值见对应运行的 Artifacts。CI 编译仪器测试包，设备执行记录来自上面的本地模拟器。首次 SDK 修复后的运行编号为 [50745838960](https://github.com/taoqiqi111/SmartHemodialysis/actions/runs/50745838960)。最终审核以 PR 最新提交的检查结果为准。
+
+## 0.1.0-network01 待验证
+
+T25/T27/T29：URL 必须为 HTTPS 且路径固定，无查询/凭据/片段，禁止重定向；仅固定合成请求，服务端拒绝其他内容；验证 401/403/429/503、断网、超时、取消、PIN 锁定与离线档案。已有离线仪器测试更新为 INTERNET 已授予，历史无联网权限结论仅适用旧版。新增单元测试与服务端测试待执行；未进行真实外发抓包或 API 验证。

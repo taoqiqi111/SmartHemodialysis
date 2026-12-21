@@ -58,7 +58,7 @@ internal fun ModelPreferences(ws: Workspace, knowledge: Boolean, models: () -> U
     }
     Page {
         Heading(if (knowledge) "知识库任务分配" else "模型管理")
-        Text("API 未配置，外发已禁用。仅保存本机偏好，未探测模型能力。", color = palette.onSurfaceVariant)
+        Text("仅允许明确确认的 OpenAI 合成连接测试；患者资料外发仍禁止。其他模型仅保存本机偏好。", color = palette.onSurfaceVariant)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         message?.let { Text(it, color = palette.primary) }
         val c = config
@@ -91,6 +91,7 @@ internal fun ModelPreferences(ws: Workspace, knowledge: Boolean, models: () -> U
                 }
             }
         } else {
+            OpenAiProbePanel()
             Panel {
                 Heading("添加候选模型")
                 var expanded by remember { mutableStateOf(false) }
@@ -136,7 +137,7 @@ internal fun Settings(transfer: (Boolean) -> Unit, lock: () -> Unit) {
         Panel {
             Heading("隐私与安全")
             Text("应用退到后台或 5 分钟无操作时锁定。请先保存正在编辑的档案。")
-            Text("合成数据专用库 · 禁止外发 · 无联网权限")
+            Text("合成数据专用库 · 禁止患者资料外发 · HTTPS 合成接口测试")
             Button(lock) { Text("立即锁定") }
         }
         Panel {
