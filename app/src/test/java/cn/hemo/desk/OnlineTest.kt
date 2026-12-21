@@ -21,9 +21,28 @@ class OnlineTest {
         assertEquals("AM",patient.schedule)
         assertTrue(runCatching{Desk().upsert(patient.withReview(a.copy(dryKg="-1")))}.isFailure)
     }
-    @Test fun paperIds(){
-        val input=obj("""{"result":{"1":{"title":"A"},"2":{"title":"B"}}}""")
-        assertEquals("https://pubmed.ncbi.nlm.nih.gov/1/",parsePapers(input,listOf("1","3","bad")).single().link)
+    @Test fun europePmcPapers(){
+        val input=obj("""{"resultList":{"result":[{"id":"43175566","source":"MED","pmid":"43175566","pmcid":"PMC13860034","doi":"10.3390/jcm15239614","title":"<b>Hemodialysis</b> Review","authorString":"Doe J.","journalInfo":{"dateOfPublication":"2026 Dec","journal":{"title":"Journal of Clinical Medicine"}},"abstractText":"<p>Short abstract.</p>","isOpenAccess":"Y","inEPMC":"Y","fullTextUrlList":{"fullTextUrl":[{"availabilityCode":"OA","documentStyle":"html","url":"https://europepmc.org/articles/PMC13860034"},{"availabilityCode":"OA","documentStyle":"pdf","url":"https://europepmc.org/articles/PMC13860034?pdf=render"}]}},{"id":"1","source":"MED","title":""}]}}""")
+        val list=parsePapers(input)
+        assertEquals(1,list.size)
+        val item=list.single()
+        assertEquals("Hemodialysis Review",item.title)
+        assertEquals("Short abstract.",item.abstractText)
+        assertEquals("PMC13860034",item.badge)
+        assertTrue(item.canReadFullText)
+        assertEquals("https://europepmc.org/articles/PMC13860034",item.link)
+        assertEquals("https://europepmc.org/articles/PMC13860034?pdf=render",item.pdfUrl)
+    }
+    @Test fun fullTextXml(){
+        val xml="""<article><front><article-meta><title-group><article-title>Sample <i>Title</i></article-title></title-group><abstract><p>Summary line.</p></abstract></article-meta></front><body><sec><title>Introduction</title><p>First paragraph.</p><fig><caption><p>Skip figure.</p></caption></fig></sec></body></article>"""
+        val doc=parseFullTextXml(xml)
+        assertEquals("Sample Title",doc.title)
+        assertEquals(2,doc.sections.size)
+        assertEquals("Abstract",doc.sections[0].heading)
+        assertEquals("Introduction",doc.sections[1].heading)
+        assertEquals(listOf("First paragraph."),doc.sections[1].paragraphs)
+        assertTrue(doc.toPlainText().contains("Summary line."))
+        assertFalse(doc.toPlainText().contains("Skip figure."))
     }
     @Test fun chatResponse(){
         assertEquals("A",answerText(obj("""{"choices":[{"message":{"content":"A"}}]}"""),protocols[0]))
