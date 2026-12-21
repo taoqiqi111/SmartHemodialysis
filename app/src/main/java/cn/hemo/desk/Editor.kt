@@ -183,7 +183,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
 }
 @Composable fun RecordForm(
     kind:String,owner:String,existing:Record?,mode:String,sharedText:String,sharedUri:Uri?,
-    submit:(Record,Map<String,ByteArray>)->Unit
+    patientRecords:List<Record> = emptyList(),
+    submit:(Record,Map<String,ByteArray>,List<Record>)->Unit
 ){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -200,6 +201,9 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var filePath by rememberSaveable{mutableStateOf("")}
     var worker by remember{mutableStateOf<Job?>(null)}
     var drugDialogTab by remember{mutableStateOf<String?>(null)}
+    var symptomLitQuery by remember{mutableStateOf<String?>(null)}
+    var pendingRecheckOut by remember{mutableStateOf<Pair<Record,Map<String,ByteArray>>?>(null)}
+    var pendingRechecks by remember{mutableStateOf<List<RecheckSuggestion>>(emptyList())}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
@@ -299,7 +303,40 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                         Text("在线查说明书")
                     }
                 }
+                if(r.title.isNotBlank()&&patientRecords.isNotEmpty()){
+                    val liveAlerts=remember(r.title,r.notes,patientRecords){evaluateMedicationSafety(patientRecords,r)}
+                    if(liveAlerts.isNotEmpty()){
+                        HorizontalDivider(color=Edge)
+                        liveAlerts.forEach{alert->
+                            val c=if(alert.level==AlertLevel.CONTRA||alert.level==AlertLevel.HIGH)Peach else Ocean
+                            Row(Modifier.fillMaxWidth().background(c.copy(alpha=.08f),androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(10.dp),
+                                horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Top){
+                                Pill(alert.level.label,c)
+                                Column(Modifier.weight(1f)){
+                                    Label(alert.title+" · "+alert.trigger,12,c,true)
+                                    Label(alert.advice,12,Muted)
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            "症状"->{
+                Label("常见透析症状快选",13,Muted)
+                Choices(symptomQuickChips,r.title){r=r.copy(title=it)}
+                OutlinedButton({symptomLitQuery=symptomSearchQuery(r.title)}){
+                    Icon(Icons.Outlined.Search,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("查病因机制与文献")
+                }
+            }
+        }
+        if(symptomLitQuery!=null){
+            LiteratureSearchDialog(
+                title="症状鉴别与文献（Europe PMC）",
+                initialQuery=symptomLitQuery!!,
+                onDismiss={symptomLitQuery=null}
+            )
         }
         if(drugDialogTab!=null){
             val matchedEn=commonDrugs.find{r.title.contains(it.name.take(3))||r.title.contains(it.enName,true)}?.enName.orEmpty()
@@ -320,12 +357,61 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
         }
     }
+    if(pendingRecheckOut!=null){
+        val (outRec,outPics)=pendingRecheckOut!!
+        AlertDialog(
+            onDismissRequest={pendingRecheckOut=null},
+            title={Text("同时生成复查计划？")},
+            text={
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Label("根据「${outRec.title}」推荐以下监测项目，勾选后会同步加入复查待办：",13,Muted)
+                    pendingRechecks.forEachIndexed{i,item->
+                        Row(Modifier.fillMaxWidth().clickable{
+                            pendingRechecks=pendingRechecks.mapIndexed{j,x->if(j==i)x.copy(checked=!x.checked) else x}
+                        },verticalAlignment=Alignment.CenterVertically){
+                            Checkbox(item.checked,{checked->
+                                pendingRechecks=pendingRechecks.mapIndexed{j,x->if(j==i)x.copy(checked=checked) else x}
+                            })
+                            Column(Modifier.weight(1f)){
+                                Label("${item.title}（${targetDateAfter(item.daysLater)}）",14,Ink,true)
+                                Label(item.reason,12,Muted)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton={
+                TextButton({
+                    val extras=pendingRechecks.filter{it.checked}.map{
+                        Record(owner=owner,kind="复查",title=it.title,date=targetDateAfter(it.daysLater),notes="由用药「${outRec.title}」自动建议：${it.reason}")
+                    }
+                    pendingRecheckOut=null
+                    submit(outRec,outPics,extras)
+                }){Text("保存并添加复查")}
+            },
+            dismissButton={
+                TextButton({
+                    pendingRecheckOut=null
+                    submit(outRec,outPics,emptyList())
+                }){Text("仅保存用药")}
+            }
+        )
+    }
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{
             val out=r.copy(rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
-            submit(out,pages.associate{it.id to it.bytes})
+            val pics=pages.associate{it.id to it.bytes}
+            if(kind=="用药"&&existing==null){
+                val suggested=suggestRechecksForMed(out.title)
+                if(suggested.isNotEmpty()){
+                    pendingRecheckOut=out to pics
+                    pendingRechecks=suggested
+                    return@ButtonBar
+                }
+            }
+            submit(out,pics,emptyList())
         }catch(e:IllegalArgumentException){android.widget.Toast.makeText(ctx,e.message,android.widget.Toast.LENGTH_LONG).show()}
     }
 }

@@ -1,45 +1,66 @@
 package cn.hemo.desk
 
-import android.app.Activity
 import android.content.Context
 import android.print.*
+import android.text.TextUtils.htmlEncode
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.text.TextUtils.htmlEncode
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.*
 
 @Composable fun Details(p:Patient,all:List<Record>,add:(String)->Unit,open:(Record)->Unit){
     var tab by remember{mutableStateOf("化验")}
     val ctx=LocalContext.current
+    val alerts=remember(all){evaluateMedicationSafety(all)}
     CardArea{
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            Glyph(Icons.Outlined.Person,Teal,48)
+            Glyph(Icons.Outlined.Person,Teal,50)
             Column(Modifier.weight(1f)){
                 Label(p.name,21,bold=true)
                 Label(p.summary(),13,Muted)
             }
             IconButton({add("编辑档案")}){Icon(Icons.Outlined.Edit,"编辑档案",tint=Ocean)}
         }
-        if(p.firstDate.isNotBlank())Label("首次透析  "+p.firstDate,14,Muted)
-        if(p.history.isNotBlank())Label(p.history,14,Muted)
+        if(p.firstDate.isNotBlank())Label("首次透析  "+p.firstDate,13,Muted)
+        if(p.history.isNotBlank())Label(p.history,13,Muted)
         if(p.reviews.isNotEmpty()){
             var date by remember(p.reviews){mutableStateOf(p.reviews.first().date)}
             Choices(p.reviews.map{it.date},date){date=it}
             val r=p.reviews.first{it.date==date}
             fun show(v:String)=v.ifBlank{"—"}
-            Label("血管通路  "+show(r.access),14)
-            Label("临床表现/体征  "+show(r.signs),14)
-            Label("实际透析频率  HD "+show(r.hd)+" · HDF "+show(r.hdf)+" · HP "+show(r.hp),14)
-            Label("透析器型号  HD "+show(r.hdModel)+" · HDF "+show(r.hdfModel),14)
-            Label("抗凝剂  "+show(r.anticoagulant)+"    干体重  "+show(r.dryKg)+" kg",14)
+            HorizontalDivider(color=Edge)
+            Label("血管通路  "+show(r.access),14,Ink,true)
+            if(r.signs.isNotBlank()) Label("临床表现/体征  "+r.signs,13,Ink)
+            Label("透析频率  HD "+show(r.hd)+" · HDF "+show(r.hdf)+" · HP "+show(r.hp),13,Muted)
+            Label("透析器  HD "+show(r.hdModel)+" · HDF "+show(r.hdfModel),13,Muted)
+            Label("抗凝剂  "+show(r.anticoagulant)+"    干体重  "+show(r.dryKg)+" kg",13,Muted)
+        }
+    }
+    if(alerts.isNotEmpty()){
+        CardArea{
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Glyph(Icons.Outlined.HealthAndSafety,Peach,34)
+                Label("用药安全审查（${alerts.size} 项需复核）",15,Peach,true)
+            }
+            alerts.forEach{alert->
+                val c=if(alert.level==AlertLevel.CONTRA||alert.level==AlertLevel.HIGH)Peach else Ocean
+                Column(Modifier.fillMaxWidth().background(c.copy(alpha=.07f),RoundedCornerShape(10.dp)).padding(10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+                        Pill(alert.level.label,c)
+                        Label(alert.drug,13,Ink,true,lines=1)
+                    }
+                    Label(alert.title+" · "+alert.trigger,13,c)
+                    Label(alert.advice,12,Muted)
+                }
+            }
         }
     }
     Choices(kinds+listOf("时间轴"),tab){tab=it}
@@ -47,21 +68,47 @@ import androidx.compose.ui.platform.LocalContext
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
-        if(list.any{!it.done}){
+        if(list.isNotEmpty()){
             var large by remember{mutableStateOf(true)}
+            var tpl by remember{mutableStateOf("分类版")}
             var show by remember{mutableStateOf(false)}
-            OutlinedButton({show=true}){Text("分类清单 · 打印预览")}
-            if(show)AlertDialog(onDismissRequest={show=false},title={Text("演示用药清单")},text={
-                Column(Modifier.verticalScroll(rememberScrollState())){
-                    Label("合成记录，禁止用于诊疗",14,Peach)
-                    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(large,{large=it});Text("大字版")}
-                    list.filterNot{it.done}.groupBy{it.group}.forEach{(g,rs)->
-                        Label(g,16,Ocean,true)
-                        rs.forEach{Label(it.title+"  "+it.notes,if(large)18 else 14)}
+            OutlinedButton({show=true},shape=RoundedCornerShape(12.dp)){
+                Icon(Icons.Outlined.Print,null,Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("打印用药清单 / PDF")
+            }
+            if(show)AlertDialog(onDismissRequest={show=false},title={Text("用药清单 · 打印预览")},text={
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Choices(listOf("分类版","时间版","含已停用"),tpl){tpl=it}
+                    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(large,{large=it});Text("大字版（长辈友好）")}
+                    val shownRows=if(tpl=="含已停用") list else list.filterNot{it.done}
+                    if(tpl=="时间版"){
+                        val buckets=listOf("晨起/早餐","午餐/随餐","晚餐/睡前","透析期间","其他/未标明")
+                        fun slot(r:Record)=when{
+                            r.notes.contains("透析")->"透析期间"
+                            r.notes.contains("早")||r.notes.contains("晨")->"晨起/早餐"
+                            r.notes.contains("午")->"午餐/随餐"
+                            r.notes.contains("晚")||r.notes.contains("睡")->"晚餐/睡前"
+                            else->"其他/未标明"
+                        }
+                        buckets.forEach{b->
+                            val rows=shownRows.filter{slot(it)==b}
+                            if(rows.isNotEmpty()){
+                                Label(b,15,Ocean,true)
+                                rows.forEach{Label("${it.title}  ${it.notes}",if(large)17 else 14)}
+                            }
+                        }
+                    }else{
+                        shownRows.groupBy{it.group}.forEach{(g,rs)->
+                            Label(g,15,Ocean,true)
+                            rs.forEach{Label((if(it.done)"[已停用] " else "")+it.title+"  "+it.notes,if(large)17 else 14)}
+                        }
                     }
                 }
-            },confirmButton={TextButton({show=false;printDemo(ctx,p,list.filterNot{it.done},large)}){Text("系统打印 / PDF")}},
-                dismissButton={TextButton({show=false}){Text("取消")}})
+            },confirmButton={
+                val shownRows=if(tpl=="含已停用") list else list.filterNot{it.done}
+                TextButton({show=false;printDemo(ctx,p,shownRows,large,tpl)}){Text("系统打印 / PDF")}
+            },dismissButton={TextButton({show=false}){Text("取消")}})
         }
     }
     if(list.isNotEmpty()){
@@ -71,18 +118,21 @@ import androidx.compose.ui.platform.LocalContext
         }}
     }else if(tab!="化验")Empty("暂无记录")
 }
-fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean){
+fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:String="分类版"){
     val html=buildString {
-        append("<html><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:${if(large)18 else 14}pt}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:9px;border:1px solid #888;word-break:break-all;white-space:pre-wrap}tr{break-inside:avoid}</style>")
-        append("<h2>用药清单 · 演示</h2><p>合成记录，禁止用于诊疗<br>编号 ${htmlEncode(p.code)}　${today()}</p><table><thead><tr><th>分类 / 药品</th><th>模拟记录 · 不得执行</th></tr></thead>")
-        rows.sortedBy{it.group}.forEach{append("<tr><td>${htmlEncode(it.group)}<br>${htmlEncode(it.title)}</td><td>${htmlEncode(it.notes)}</td></tr>")}
-        append("</table></html>")
+        append("<html><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:${if(large)17 else 13}pt;color:#111}h2{margin-bottom:4px}.meta{color:#444;margin-bottom:12px}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:9px;border:1px solid #666;word-break:break-word;white-space:pre-wrap;vertical-align:top}th{background:#f0f4f7;text-align:left}tr{break-inside:avoid}.sign{margin-top:18px;font-size:12pt;color:#444}</style>")
+        append("<h2>患者用药清单（${htmlEncode(template)} · 仅供核对）</h2><p class='meta'>编号：${htmlEncode(p.code)}　姓名：${htmlEncode(p.name)}　班次：${htmlEncode(p.schedule.ifBlank{"—"})}　日期：${today()}</p><table><thead><tr><th style='width:34%'>分类 / 药品</th><th>用法、频次、时间与备注</th></tr></thead>")
+        rows.sortedBy{it.group}.forEach{
+            val status=if(it.done)" [已停用]" else ""
+            append("<tr><td><b>${htmlEncode(it.group)}</b><br>${htmlEncode(it.title+status)}</td><td>${htmlEncode(it.notes)}</td></tr>")
+        }
+        append("</table><p class='sign'>请以医生当面确认的正式处方为准。　医生签字：____________　下次复查：____________</p></html>")
     }
     val printer=ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
     val web=WebView(ctx)
     web.webViewClient=object:WebViewClient(){
         override fun onPageFinished(view:WebView,url:String){
-            printer.print("模拟用药清单",view.createPrintDocumentAdapter("演示清单"),PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+            printer.print("用药清单-$template",view.createPrintDocumentAdapter("用药清单"),PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
         }
     }
     web.loadDataWithBaseURL(null,html,"text/html","utf-8",null)
@@ -102,5 +152,5 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean){
         bytes?.let{Picture(it)}
     }
     if(r.kind=="复查"||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
-    OutlinedButton(edit,modifier=Modifier.fillMaxWidth()){Text("编辑记录")}
+    OutlinedButton(edit,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("编辑记录")}
 }

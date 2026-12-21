@@ -117,13 +117,21 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         vm.write(d.save(change)){back()}
                     })
-                    in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri){r,pics->
-                        runCatching{d.save(r)}.onSuccess{new->vm.write(new,pics){
-                            notify("已保存在本机")
+                    in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
+                        patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList()
+                    ){r,pics,extras->
+                        runCatching{
+                            var updated=d.save(r)
+                            extras.forEach{extra->updated=updated.save(extra)}
+                            updated
+                        }.onSuccess{new->vm.write(new,pics){
+                            notify(if(extras.isNotEmpty())"已保存并添加 ${extras.size} 项复查" else "已保存在本机")
                             stack=if(r.kind=="资料")listOf(Screen("知识库"),Screen("记录详情","",r.id))
                                 else listOf(Screen("患者"),Screen("患者详情",r.owner))
                         }}.onFailure{notify(it.message?:"核对记录后重试")}
                     }
+                    "临床计算器"->CalculatorScreen()
+                    "风险筛查"->RiskScreeningScreen(d,::select)
                     in taskFilters->{
                         var filter by remember{mutableStateOf(s.page)}
                         Choices(taskFilters,filter){filter=it}

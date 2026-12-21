@@ -23,10 +23,10 @@ val Muted=Color(0xFF587084)
 val Ocean=Color(0xFF24658A)
 val Teal=Color(0xFF00786C)
 val Peach=Color(0xFFAB562C)
-val Paper=Color(0xFFF2F6FA)
+val Paper=Color(0xFFEEF4F8)
 val White=Color.White
-val Edge=Color(0xFFE2EBF1)
-val soft=RoundedCornerShape(18.dp)
+val Edge=Color(0xFFDAE6EE)
+val soft=RoundedCornerShape(20.dp)
 @Composable fun Label(s:String,size:Int=14,color:Color=Ink,bold:Boolean=false,modifier:Modifier=Modifier,lines:Int=Int.MAX_VALUE){
     Text(s,modifier,color=color,fontSize=size.sp,lineHeight=(size*1.43).sp,
         fontWeight=if(bold) FontWeight.Bold else FontWeight.Normal,maxLines=lines,overflow=TextOverflow.Ellipsis)
