@@ -1,5 +1,6 @@
 package cn.smarthemodialysis.data
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -60,9 +61,19 @@ internal interface SettingsDao {
 
     @Query("DELETE FROM assignments WHERE task = :task")
     suspend fun clear(task: KnowledgeTask)
+    @Query("DELETE FROM models") suspend fun clearForRestore()
 }
 
-@Database(entities = [ModelRow::class, AssignmentRow::class], version = 1, exportSchema = true)
+@Database(
+    entities = [
+        ModelRow::class, AssignmentRow::class, PatientRow::class, IdentifierRow::class,
+        ProfileRow::class, Revision::class, Audit::class,
+    ],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    exportSchema = true,
+)
 internal abstract class WorkspaceDatabase : RoomDatabase() {
+    abstract fun patients(): PatientDao
     abstract fun settings(): SettingsDao
 }

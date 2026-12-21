@@ -9,6 +9,7 @@ enum class KnowledgeTask {
     PARSE_TEXT, CLASSIFY, INTERPRET_FIGURES, EMBED, RERANK
 }
 
+@kotlinx.serialization.Serializable
 data class ModelSpec(val channel: Channel, val modelId: String) {
     init {
         require(isValid(modelId)) { "Invalid model identifier" }
@@ -23,8 +24,10 @@ data class ModelSpec(val channel: Channel, val modelId: String) {
     }
 }
 
+@kotlinx.serialization.Serializable
 data class LocalModel(val id: Long, val spec: ModelSpec)
 
+@kotlinx.serialization.Serializable
 data class Configuration(
     val models: List<LocalModel>,
     val assignments: Map<KnowledgeTask, LocalModel>,
