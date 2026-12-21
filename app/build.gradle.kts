@@ -12,8 +12,34 @@ android {
         applicationId = "cn.hemo.desk.online"
         minSdk = 37
         targetSdk = 37
-        versionCode = 105
-        versionName = "0.1.5-online"
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 106
+        versionName = "0.1.6-online"
+    }
+    val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val kAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val kPass = System.getenv("ANDROID_KEY_PASSWORD")
+    val hasSigning = !ksPath.isNullOrBlank() && file(ksPath).exists() &&
+        !ksPass.isNullOrBlank() && !kAlias.isNullOrBlank() && !kPass.isNullOrBlank()
+    signingConfigs {
+        if (hasSigning) {
+            create("persistent") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = kAlias
+                keyPassword = kPass
+                if (ksPath.endsWith(".p12", ignoreCase = true) || ksPath.endsWith(".pfx", ignoreCase = true)) {
+                    storeType = "PKCS12"
+                }
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            if (hasSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
