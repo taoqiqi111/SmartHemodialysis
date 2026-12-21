@@ -50,4 +50,33 @@ class DeskTest {
         val csv=asCsv(listOf(Record(owner="A",kind="化验",title="T",rows=listOf(ResultRow("=cmd","100","unit")))))
         assertTrue(csv.contains("'=cmd"))
     }
+    @Test fun parseProfileOcr(){
+        val raw="""
+            姓名：张三 性别：男
+            年龄：58岁
+            首次透析时间：2023年05月12日
+            日期：2026-12-21
+            血管通路：左前臂动静脉内瘘
+            临床表现：双下肢轻度水肿
+            HD频率：2次/周
+            HDF频率：1次/周
+            HD型号：FX80
+            抗凝剂：低分子肝素
+            干体重：62.5 kg
+        """.trimIndent()
+        val res=parsePatientInfo(raw,Patient(code="HD-TEST",name=""),DialysisReview())
+        assertEquals("张三",res.patient.name)
+        assertEquals("男",res.patient.sex)
+        assertEquals("58",res.patient.age)
+        assertEquals("2023-05-12",res.patient.firstDate)
+        assertEquals("2026-12-21",res.review.date)
+        assertEquals("左前臂动静脉内瘘",res.review.access)
+        assertEquals("双下肢轻度水肿",res.review.signs)
+        assertEquals("2次/周",res.review.hd)
+        assertEquals("1次/周",res.review.hdf)
+        assertEquals("FX80",res.review.hdModel)
+        assertEquals("低分子肝素",res.review.anticoagulant)
+        assertEquals("62.5",res.review.dryKg)
+        assertTrue(res.matchedCount>=10)
+    }
 }
