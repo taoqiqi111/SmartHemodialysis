@@ -42,6 +42,7 @@ def start():
     find('今日工作台')
 
 start()
+find("SmartHemodialysis")
 screenshot('empty')
 find('载入合成示例',True)
 find('核对本月化验报告')

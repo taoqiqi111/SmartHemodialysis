@@ -12,8 +12,8 @@ android {
         applicationId = "cn.hemo.desk.online"
         minSdk = 37
         targetSdk = 37
-        versionCode = 103
-        versionName = "0.1.3-online"
+        versionCode = 104
+        versionName = "0.1.4-online"
     }
     buildFeatures { compose = true }
     compileOptions {

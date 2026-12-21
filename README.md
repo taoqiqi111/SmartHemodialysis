@@ -1,4 +1,4 @@
-# 智慧血透 · Android 联网体验版
+# SmartHemodialysis · Android 联网体验版
 
 蓝灰色临床工作台，Kotlin、Compose、Room。仅使用合成资料演示交互。请勿导入真实患者信息，不能用于诊疗、危险值监测或正式处方。通过 HTTPS 联网检索，患者档案保留在本机。
 

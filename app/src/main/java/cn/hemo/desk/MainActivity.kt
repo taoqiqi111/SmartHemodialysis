@@ -75,7 +75,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
             verticalAlignment=Alignment.CenterVertically){
             if(stack.size>1)IconButton({back()}){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Ink)}
             else if(s.page=="首页"){Icon(Icons.Outlined.WaterDrop,null,tint=Teal);Spacer(Modifier.width(6.dp))}
-            Label(when(s.page){"首页"->"智慧血透";"记录详情"->rec?.kind?:"详情";else->s.page},19,Ink,true,Modifier.weight(1f))
+            Label(when(s.page){"首页"->"SmartHemodialysis";"记录详情"->rec?.kind?:"详情";else->s.page},if(s.page=="首页")17 else 19,Ink,true,Modifier.weight(1f))
             Pill("联网体验版")
         }
     },bottomBar={
@@ -156,7 +156,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}
                     }
                     "设置"->{
-                        Banner("智慧血透  0.1.3  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
+                        Banner("SmartHemodialysis  0.1.4  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
                         CardArea{
                             Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 PubMed",Icons.Outlined.Settings){push("接口配置")}
                         }

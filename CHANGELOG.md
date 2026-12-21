@@ -1,5 +1,9 @@
 # 版本记录
 
+## 0.1.4-online
+
+- 统一启动器、首页和设置中的应用名为 SmartHemodialysis，保留联网版包名和 API 37 限制。
+
 ## 0.1.3-online
 
 - Android 17 联网版独立安装。PubMed 题录检索、来源跳转和收藏。
