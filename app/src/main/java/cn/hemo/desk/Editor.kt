@@ -145,12 +145,12 @@ val bookGroups=listOf("公众号","指南","说明书","临床经验","笔记")
         }
     }
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
-        if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,0).show()}
+        if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{
             val out=r.copy(rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
             submit(out,pages.associate{it.id to it.bytes})
-        }catch(e:IllegalArgumentException){android.widget.Toast.makeText(ctx,e.message,1).show()}
+        }catch(e:IllegalArgumentException){android.widget.Toast.makeText(ctx,e.message,android.widget.Toast.LENGTH_LONG).show()}
     }
 }
 @Composable fun Selection(raw:String){

@@ -24,17 +24,9 @@ jobs:
           cache-read-only: false
       - name: Resolve Android 17 platform
         run: |
-          sdkmanager --list --channel=3 > /tmp/packages
-          grep -E '(platforms;android-3[67]|system-images;android-37|build-tools;37)' /tmp/packages | head -80 || true
-          platform=$(awk '$1 ~ /^platforms;android-37(\.0)?$/ {print $1;exit}' /tmp/packages)
-          if [ -n "$platform" ]; then
-            sdkmanager --channel=3 "$platform"
-            if [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-              ln -s "$ANDROID_HOME/platforms/${platform#*;}" "$ANDROID_HOME/platforms/android-37"
-            fi
-          else
-            echo "Build against the installed API 36 symbols while retaining min and target 37"
-            sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
+          sdkmanager "platforms;android-37.0"
+          if [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
           fi
       - name: Test and build
         run: gradle --max-workers=3 --stacktrace testDebugUnitTest assembleDebug
