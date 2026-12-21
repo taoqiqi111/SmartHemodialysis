@@ -1,6 +1,6 @@
 # 测试计划与验收标准
 
-当前状态：未创建工程、未运行 Android 编译/测试。以下为待执行的测试计划。所有用例仅用完全合成资料（SYNTH IDs）、公开获准文献、测试凭据。真实患者图片和数值不得从聊天复制。医学测试中的阈值/方案须由独立医生药师审核后作为受控测试数据，不以本文件示例代替临床规则。
+当前状态：已开始 P0-1。以下保留完整验收计划，实际执行情况见文末。所有用例仅用完全合成资料（SYNTH IDs）、公开获准文献、测试凭据。真实患者图片和数值不得从聊天复制。医学测试中的阈值/方案须由独立医生药师审核后作为受控测试数据，不以本文件示例代替临床规则。
 
 ## 1. 测试层级
 
@@ -63,3 +63,51 @@
 ## 0.1.1 需求增补
 
 新增 W01–W09 验收用例，见 `WECHAT_ARTICLE_IMPORT.md` 第7节；与 T16/T17 一同验收。
+
+## 0.1.0-dev01 验证记录 · 2026-12-21
+
+- 基线 81a44de，工作分支 development/p0-1-foundation。Linux x86_64，Temurin 17.0.21.1、Gradle 8.11.1、Android SDK 35、Build Tools 35.0.0、minSdk 26。设备为 API 28 AOSP x86_64 软件模拟器，无 KVM。所有数据为合成输入。
+- T01 部分覆盖。不同机构、同名同编号不合并，重复编号拒绝，归档恢复、旧版本覆盖拒绝、详情范围与列表筛选均有断言。R03 报告自动匹配未实施。
+- T27 部分覆盖。锁定撤销、跨患者编辑拒绝、外键级联、无 INTERNET 权限、备份未出现合成编号明文。未覆盖附件与临时文件全面检查、实际抓包、键盘、跨进程、独立安全评估。
+- T28 部分覆盖。Robolectric 运行 v1→v2 保留偏好、迁移中断保留旧库、错误口令、损坏备份、恢复途中写入审计失败时整库回滚，以及正常恢复。没有验证真实系统文件选择器、跨设备、进程强杀、密钥失效和存储耗尽。
+- T29 的本地命令同 README。首次环境仅 JRE 导致缺少编译器，切换 JDK 17。首次应用 lint 缺少 androidTest 的 Compose BOM，补齐后重跑。一次安装遇到 INSTALL_PARSE_FAILED_NOT_APK，待打包结束后重新安装成功。初次设备测试在等待首页时超时，改为明确检查控件启用状态并调用 Compose 无障碍点击动作。
+- 不代表医学验证。未执行其余阶段 T02–T26、T30、W01–W09 及临床性能与准确性评估。无真实患者、生产密钥、外部 API、实际医学规则或说明书测试。
+
+### 本地复验
+
+工程代码 c7e6089，设备测试等待策略修订 bb0df91。运行 `./gradlew clean :core:domain:test testDebugUnitTest lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 --offline`，BUILD SUCCESSFUL，4 分 50 秒，147 项执行。此处离线指依赖已缓存后的构建。先前联网构建使用 --write-locks 生成锁文件。修订测试后另跑 `./gradlew :app:assembleDebugAndroidTest lintDebug --offline`，BUILD SUCCESSFUL。
+
+| 检查 | 结果 |
+|---|---|
+| core:domain JUnit | 6 通过 |
+| core:data Robolectric，API 28 | 7 通过 |
+| app Compose Robolectric，API 28 | 1 通过 |
+| 总计 | 14 通过，0 失败，0 跳过 |
+| lintDebug | 离线报告 app 与 core:data 均为 No issues found。此前联网报告 0 错误、36 警告，包括 26 条版本更新提示和 10 条建议使用版本目录，已迁移目录。离线结果不代表依赖已升级 |
+| APK | apksigner verify 通过 v2 签名，zipalign -c -P 16 4 通过，aapt 检查无 INTERNET 权限。Gradle 提示两项预编译原生库未剥离调试符号，按原样打包 |
+| 隐私检查 | python3 scripts/check_privacy.py 检查跟踪文件路径和常见凭据特征。不能代替人工检查和独立安全审计 |
+
+APK 文件 app/build/outputs/apk/debug/app-debug.apk，SHA-256 为 `dea6b92d4bafd220929174d2941e85679a54fc69621aeacd59b9f733cc07ae94`。本地 Debug 签名与 CI 运行时签名可能不同，每次以实际产物为准。
+
+### GitHub Actions 排障记录
+
+私有仓库 PR #1，首轮 [50745671198](https://github.com/taoqiqi111/SmartHemodialysis/actions/runs/50745671198) 的静态隐私扫描成功，setup-android 默认尝试安装无法解析的旧版 tools 包，失败于 SDK 准备阶段，未产生 APK。工作流已改为显式安装 platform-tools，随后单独指定 platforms;android-35 和 build-tools;35.0.0。
+
+### API 28 设备测试
+
+在干净的 AOSP Android 9 x86_64 软件模拟器执行，App 和测试 APK 均通过 adb install -r -t 安装。前两次仪器测试在 120 秒的首次解锁等待期内未进入首页。最终测试单独运行，对密钥派生两处使用最多 600 秒的等待并降低轮询频率，保留原始加密成本与所有业务断言。
+
+```text
+adb shell am instrument -w -r cn.smarthemodialysis.app.test/androidx.test.runner.AndroidJUnitRunner
+cn.smarthemodialysis.app.OfflineFlowTest.encryptedOfflineLifecycle
+Time: 415.622
+OK (1 test)
+```
+
+断言覆盖禁止联网权限、首次设置 PIN、加密建库、合成建档、归档、锁定、主库及同名附属文件未含明文 SQLite 文件头和测试姓名、重新解锁、查找归档、恢复至可编辑。设备 UI 测试使用 Compose 语义操作。未把一次字节抽查当作完整安全证明。
+
+单独冷启动时 am start -W -S 等待 12173 ms 返回 timeout。随后 dumpsys 与 UI Automator 确认 MainActivity 获得焦点且显示解锁界面。再执行 am force-stop 后 am start，并通过 UI Automator 等待「解锁工作区」成功。软件模拟器速度不足以评价实体设备性能，真机冷启动、PIN 响应、屏幕旋转及无障碍仍需复验。
+
+### 远程验证入口
+
+[PR #1](https://github.com/taoqiqi111/SmartHemodialysis/pull/1) 的 Checks 记录每次推送触发的结果。CI 在 GitHub 托管环境重新构建 Debug APK 并验证签名，测试报告和 APK 校验值见对应运行的 Artifacts。CI 编译仪器测试包，设备执行记录来自上面的本地模拟器。首次 SDK 修复后的运行编号为 [50745838960](https://github.com/taoqiqi111/SmartHemodialysis/actions/runs/50745838960)。最终审核以 PR 最新提交的检查结果为准。
