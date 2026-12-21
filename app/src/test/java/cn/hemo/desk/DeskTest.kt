@@ -84,4 +84,25 @@ class DeskTest {
         assertTrue(commonDrugs.size>=15)
         assertTrue(commonDrugs.all{it.group in medGroups && it.enName.isNotBlank() && it.indication.isNotBlank()})
     }
+    @Test fun safetyEngineAndCoreMetrics(){
+        val labs=Record(owner="P",kind="化验",title="L",date="2026-12-20",rows=listOf(
+            ResultRow("HGB","102","g/L"),
+            ResultRow("ALT","168","U/L"),
+            ResultRow("血钾","6.1","mmol/L"),
+            ResultRow("血钙","1.80","mmol/L")
+        ))
+        val statin=Record(owner="P",kind="用药",title="阿托伐他汀钙",group="心血管")
+        val cina=Record(owner="P",kind="用药",title="盐酸西那卡塞",group="钙磷")
+        val rasi=Record(owner="P",kind="用药",title="缬沙坦",group="血压")
+        val alerts=evaluateMedicationSafety(listOf(labs,statin,cina,rasi))
+        assertTrue(alerts.any{it.level==AlertLevel.CONTRA && it.drug.contains("西那卡塞")})
+        assertTrue(alerts.any{it.level==AlertLevel.CONTRA && it.drug.contains("缬沙坦")})
+        assertTrue(alerts.any{it.level==AlertLevel.HIGH && it.drug.contains("他汀")})
+        val grid=coreMetricsGrid(listOf(labs))
+        assertEquals("low",grid.first{it.key=="Hb"}.status)
+        assertEquals("high",grid.first{it.key=="K"}.status)
+        assertEquals("low",grid.first{it.key=="Ca"}.status)
+        assertTrue(suggestRechecksForMed("盐酸西那卡塞").size>=2)
+        assertEquals("Hb",canonicalLab("HGB"))
+    }
 }
