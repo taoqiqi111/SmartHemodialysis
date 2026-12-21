@@ -79,4 +79,9 @@ class DeskTest {
         assertEquals("62.5",res.review.dryKg)
         assertTrue(res.matchedCount>=10)
     }
+    @Test fun catalogIntegrity(){
+        assertEquals(listOf("AVF","AVG","TCC","NCC"),vascularAccessOptions.map{it.code})
+        assertTrue(commonDrugs.size>=15)
+        assertTrue(commonDrugs.all{it.group in medGroups && it.enName.isNotBlank() && it.indication.isNotBlank()})
+    }
 }

@@ -44,6 +44,16 @@ class OnlineTest {
         assertTrue(doc.toPlainText().contains("Summary line."))
         assertFalse(doc.toPlainText().contains("Skip figure."))
     }
+    @Test fun openFdaLabels(){
+        val input=obj("""{"results":[{"id":"abc-123","openfda":{"brand_name":["Venofer"],"generic_name":["IRON SUCROSE"],"route":["INTRAVENOUS"]},"indications_and_usage":["Treatment of iron deficiency anemia."],"dosage_and_administration":["Administer IV."],"contraindications":["Hypersensitivity."],"warnings_and_cautions":["Allergic reactions."],"adverse_reactions":["Hypotension."]}]}""")
+        val list=parseOpenFdaLabels(input)
+        assertEquals(1,list.size)
+        val item=list.single()
+        assertEquals("Venofer · IRON SUCROSE",item.title)
+        assertEquals("INTRAVENOUS",item.route)
+        assertTrue(item.toPlainText().contains("Treatment of iron deficiency anemia."))
+        assertTrue(item.toPlainText().contains("Hypersensitivity."))
+    }
     @Test fun chatResponse(){
         assertEquals("A",answerText(obj("""{"choices":[{"message":{"content":"A"}}]}"""),protocols[0]))
         assertEquals("B",answerText(obj("""{"candidates":[{"content":{"parts":[{"text":"B"}]}}]}"""),protocols[1]))
