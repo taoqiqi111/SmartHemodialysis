@@ -16,6 +16,8 @@ def find(label, click=False):
     for _ in range(6):
         time.sleep(1)
         shell('uiautomator','dump','/sdcard/ui.xml')
+        if not shell("ls /sdcard/ui.xml 2>/dev/null"):
+            continue
         raw=shell('cat','/sdcard/ui.xml')
         root=ET.fromstring(raw)
         for node in root.iter('node'):
