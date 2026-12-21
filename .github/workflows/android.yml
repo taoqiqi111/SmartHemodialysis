@@ -1,5 +1,8 @@
 name: Android preview
 on: [push, workflow_dispatch]
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -21,7 +24,7 @@ jobs:
           cache-read-only: false
       - run: sdkmanager "platforms;android-37" "build-tools;37.0.0" >/dev/null
       - name: Test and build
-        run: gradle --stacktrace testDebugUnitTest assembleDebug
+        run: gradle --max-workers=3 --stacktrace testDebugUnitTest assembleDebug
       - name: Verify minimum platform
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
