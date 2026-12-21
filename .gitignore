@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+local.properties
+*.jks
+*.keystore
+*.db*
+*.log
+*.apk
+.env*
+.idea/
+build/
+captures/
