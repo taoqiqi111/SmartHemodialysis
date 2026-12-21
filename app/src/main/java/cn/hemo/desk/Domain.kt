@@ -72,3 +72,19 @@ fun example():Desk{
             rows=parseLabs("Hb $v g/L\n血钾 ${listOf("4.4","4.6","4.5")[i]} mmol/L\n白蛋白 ${34+i} g/L"))
     })
 }
+
+fun asCsv(records:List<Record>):String {
+    fun csvRow(values:List<String>)=values.joinToString(","){v->
+        val text=if(v.trimStart().firstOrNull()  in listOf<Char?>('=','+','-','@')) "'$v" else v
+        "\"" + text.replace("\"","\"\"") + "\""
+    }+"\r\n"
+    return buildString{
+        append('\uFEFF')
+        append(csvRow(listOf("演示数据 · 项目","单位")+records.map{it.date+" "+it.group}))
+        records.flatMap{it.rows}.map{it.key to it.unit}.distinct().forEach{n->
+            append(csvRow(listOf(n.first,n.second)+records.map{r->
+                r.rows.find{it.key==n.first && it.unit==n.second}?.value.orEmpty()
+            }))
+        }
+    }
+}

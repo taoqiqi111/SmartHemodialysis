@@ -22,6 +22,10 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Camera capture uses an app-private temporary file until the result comes back.
+        java.io.File(cacheDir,"camera").listFiles()?.filter {
+            it.lastModified()<System.currentTimeMillis()-3600000L
+        }?.forEach { it.delete() }
         val share=intent.action==Intent.ACTION_SEND
         val incoming=if(share) intent.getStringExtra(Intent.EXTRA_TEXT)?.take(50000).orEmpty() else ""
         @Suppress("DEPRECATION")
@@ -86,7 +90,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                 when(s.page){
                     "首页"->Dashboard(d,::nav,::select,::open){
                         if(d.people.isEmpty()){val sample=example();vm.write(sample.copy(records=sample.records+d.records))}
-                        else notify("请在患者列表中恢复已归档的档案")
+                        else root("患者")
                     }
                     "患者","选择患者"->{
                         var search by remember{mutableStateOf("")}
@@ -154,7 +158,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}
                     }
                     "设置"->{
-                        Banner("智慧血透  0.1.1  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
+                        Banner("智慧血透  0.1.2  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
                         CardArea{
                             Label("本机数据",17,bold=true)
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")

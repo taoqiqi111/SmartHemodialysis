@@ -41,4 +41,13 @@ class DeskTest {
         val d=example()
         assertTrue(excerpts(d.records,"透析").isEmpty())
     }
+    @Test fun separateUnits(){
+        val set=listOf("g/L","g/dL").map{Record(owner="A",kind="化验",title="T",rows=listOf(ResultRow("Hb","100",it)))}
+        val csv=asCsv(set)
+        assertEquals(2,csv.lines().count{it.contains("Hb")})
+    }
+    @Test fun escapeCsv(){
+        val csv=asCsv(listOf(Record(owner="A",kind="化验",title="T",rows=listOf(ResultRow("=cmd","100","unit")))))
+        assertTrue(csv.contains("'=cmd"))
+    }
 }

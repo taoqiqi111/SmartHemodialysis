@@ -1,0 +1,47 @@
+"""Only runs on a fresh CI emulator with generated demo data."""
+import re
+import time
+import subprocess as sp
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+pkg = 'cn.hemo.desk.preview'
+def shell(*args):
+    return sp.check_output(['adb','shell',*map(str,args)],timeout=30).decode().strip()
+
+def screenshot(name):
+    Path('checks/'+name+'.png').write_bytes(sp.check_output(['adb','exec-out','screencap','-p']))
+
+def find(label, click=False):
+    for _ in range(6):
+        time.sleep(1)
+        shell('uiautomator','dump','/sdcard/ui.xml')
+        raw=shell('cat','/sdcard/ui.xml')
+        root=ET.fromstring(raw)
+        for node in root.iter('node'):
+            if label == node.get('text','') or (label != '患者' and label in node.get('text','')):
+                x,y,u,v=map(int,re.findall(r'\d+',node.get('bounds')))
+                if click:
+                    shell('input','tap',(x+u)//2,(y+v)//2)
+                print('OK',label)
+                return
+    screenshot('failure')
+    print([a.get('text') for a in root.iter('node') if a.get('text')])
+    raise RuntimeError('Missing '+label)
+
+def start():
+    shell('am','start','-W','-n',pkg+'/cn.hemo.desk.MainActivity')
+    find('今日工作台')
+
+start()
+screenshot('empty')
+find('载入合成示例',True)
+find('核对本月化验报告')
+screenshot('dashboard')
+shell('am','force-stop',pkg)
+start()
+find('核对本月化验报告')
+find('患者',True)
+find('SYNTH-01',True)
+find('化验对比')
+screenshot('comparison')

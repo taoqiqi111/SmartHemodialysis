@@ -75,9 +75,9 @@ import java.util.Locale
     }
     Group("复查待办","查看全部"){nav("复查中心")}
     if(active.isEmpty())CardArea{
-        Label("从第一份演示档案开始",17,bold=true)
-        Label("新建测试档案，或载入两位虚拟患者，体验跨月化验对比和复查安排。",14,Muted)
-        OutlinedButton(seed,modifier=Modifier.fillMaxWidth()){Text("载入合成示例")}
+        Label(if(d.people.isEmpty())"从第一份演示档案开始" else "档案已全部归档",17,bold=true)
+        Label(if(d.people.isEmpty())"新建测试档案，或载入两位虚拟患者，体验跨月化验对比和复查安排。" else "可在患者列表的已归档分组内恢复记录。",14,Muted)
+        OutlinedButton(seed,modifier=Modifier.fillMaxWidth()){Text(if(d.people.isEmpty())"载入合成示例" else "管理档案")}
     } else if(tasks.isEmpty())Empty("暂无待办。点击「复查安排」添加项目。")
     else CardArea{tasks.take(4).forEach{r->TaskRow(d,r){open(r)}}}
     if(active.isNotEmpty()){

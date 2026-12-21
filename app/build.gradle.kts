@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application") version "8.8.2"
+    id("com.android.application") version "8.13.2"
     id("org.jetbrains.kotlin.android") version "2.0.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
     id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
@@ -7,13 +7,13 @@ plugins {
 }
 android {
     namespace = "cn.hemo.desk"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         applicationId = "cn.hemo.desk.preview"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 101
-        versionName = "0.1.1-preview"
+        minSdk = 37
+        targetSdk = 37
+        versionCode = 102
+        versionName = "0.1.2-preview"
     }
     buildFeatures { compose = true }
     compileOptions {

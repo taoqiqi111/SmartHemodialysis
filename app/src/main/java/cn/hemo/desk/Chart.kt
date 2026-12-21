@@ -9,6 +9,10 @@ import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -21,8 +25,17 @@ import java.time.temporal.ChronoUnit
     val names=set.flatMap{it.rows}.map{it.key to it.unit}.distinct()
     var current by remember(names){mutableStateOf(names.first())}
     val scroll=rememberScrollState()
+    val ctx=LocalContext.current
+    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){uri->
+        if(uri!=null) {
+            val result=runCatching{
+                requireNotNull(ctx.contentResolver.openOutputStream(uri)).bufferedWriter().use {it.write(asCsv(set))}
+            }
+            Toast.makeText(ctx,if(result.isSuccess)"对比表已导出" else "未能导出表格",Toast.LENGTH_LONG).show()
+        }
+    }
     CardArea {
-        Label("化验对比",18,bold=true)
+        Group("化验对比","导出 CSV"){export.launch("demo-labs-"+today()+".csv")}
         Label("横滑查看日期，点项目看趋势，点日期查原记录。",13,Muted)
         Row{
             Column(Modifier.width(100.dp)){
