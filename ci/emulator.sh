@@ -18,9 +18,11 @@ if [[ ! -f "$ANDROID_AVD_HOME/testDesk.ini" ]]; then
   printf 'avd.ini.encoding=UTF-8\npath=%s/testDesk.avd\ntarget=android-37\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/testDesk.ini"
 fi
 ls -la "$ANDROID_AVD_HOME/testDesk.avd"
+sed -i "/^disk.dataPartition.size/d" "$ANDROID_AVD_HOME/testDesk.avd/config.ini"
+echo "disk.dataPartition.size=2048M" >> "$ANDROID_AVD_HOME/testDesk.avd/config.ini"
 emulator -list-avds
 sudo chown "$USER" /dev/kvm
-"$ANDROID_HOME/emulator/emulator" -avd testDesk -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none -cores 2 -memory 2304 > /tmp/device.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd testDesk -partition-size 2048 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none -cores 2 -memory 2304 > /tmp/device.log 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 6
