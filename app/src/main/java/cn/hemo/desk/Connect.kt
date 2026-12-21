@@ -1,6 +1,8 @@
 package cn.hemo.desk
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -36,6 +38,12 @@ private class RequestState(private val scope:CoroutineScope){
     if(message.isNotEmpty())Label(message,14,Ocean)
 }
 @Composable fun ChannelSetup(d:Desk,save:(Desk)->Unit){
+    val ctx=LocalContext.current
+    val permission="android.permission.ACCESS_LOCAL_NETWORK"
+    var lanHint by remember{mutableStateOf("")}
+    val lan=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        lanHint=if(granted)"已允许访问局域网" else "未授权。如系统不再提示，请到应用设置中允许访问本地网络。"
+    }
     var name by remember{mutableStateOf(d.activeChannel)}
     val scope=rememberCoroutineScope()
     val req=remember{RequestState(scope)}
@@ -78,6 +86,12 @@ private class RequestState(private val scope:CoroutineScope){
                 save(d.copy(connections=d.connections+(name to cfg),activeChannel=name))
             }catch(e:Exception){req.message=explain(e)}
         }
+        TextButton({
+            if(ctx.checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+                lanHint="已允许访问局域网"
+            else lan.launch(permission)
+        }){Text("授权访问局域网接口（可选）")}
+        if(lanHint.isNotEmpty())Label(lanHint,13,Muted)
         if(name in d.connections)TextButton({
             val remaining=d.connections-name
             save(d.copy(connections=remaining,activeChannel=if(d.activeChannel==name)remaining.keys.firstOrNull()?:channels.first() else d.activeChannel))
