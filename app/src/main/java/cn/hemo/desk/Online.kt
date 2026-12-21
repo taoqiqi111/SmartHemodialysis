@@ -273,6 +273,75 @@ suspend fun fetchFullText(pmcid:String):PaperFullText{
     val url="https://www.ebi.ac.uk/europepmc/webservices/rest/$cleanId/fullTextXML"
     return parseFullTextXml(httpText(url,accept="application/xml",maxBytes=5_000_000))
 }
+data class DrugLabelEntry(
+    val id:String,
+    val brandName:String,
+    val genericName:String,
+    val route:String,
+    val indications:String,
+    val dosage:String,
+    val warnings:String,
+    val contraindications:String,
+    val adverseReactions:String,
+    val interactions:String
+){
+    val title get()=listOf(brandName,genericName).filter{it.isNotBlank()}.distinct().joinToString(" · ").ifBlank{"FDA Label"}
+    val sourceUrl get()="https://api.fda.gov/drug/label.json?search=id:${URLEncoder.encode(id,"UTF-8")}"
+    fun toPlainText(maxChars:Int=30000):String{
+        val parts=listOf(
+            "适应证 / Indications" to indications,
+            "用法用量 / Dosage" to dosage,
+            "警告与注意 / Warnings" to warnings,
+            "禁忌 / Contraindications" to contraindications,
+            "不良反应 / Adverse Reactions" to adverseReactions,
+            "药物相互作用 / Interactions" to interactions
+        ).filter{it.second.isNotBlank()}
+        val raw=buildString{
+            append(title)
+            if(route.isNotBlank()){append("\n给药途径：");append(route)}
+            append("\n\n")
+            parts.forEach{(k,v)->append("## ");append(k);append("\n");append(v);append("\n\n")}
+        }.trim()
+        return if(raw.length>maxChars) raw.take(maxChars)+"\n\n（已截断）" else raw
+    }
+}
+private fun JsonObject.strArr(key:String)=get(key)?.jsonArray.orEmpty()
+    .mapNotNull{it.jsonPrimitive.contentOrNull?.trim()?.takeIf{s->s.isNotBlank()}}
+    .joinToString("\n")
+fun parseOpenFdaLabels(data:JsonObject):List<DrugLabelEntry>{
+    val results=data["results"]?.jsonArray.orEmpty()
+    return results.mapNotNull{el->
+        val item=el as? JsonObject?:return@mapNotNull null
+        val openfda=item["openfda"]?.jsonObject
+        val brand=openfda?.strArr("brand_name").orEmpty().replace("\n",", ")
+        val generic=openfda?.strArr("generic_name").orEmpty().replace("\n",", ")
+        val route=openfda?.strArr("route").orEmpty().replace("\n",", ")
+        if(brand.isBlank()&&generic.isBlank())return@mapNotNull null
+        DrugLabelEntry(
+            id=item.str("id").ifBlank{brand.ifBlank{generic}},
+            brandName=brand,
+            genericName=generic,
+            route=route,
+            indications=item.strArr("indications_and_usage"),
+            dosage=item.strArr("dosage_and_administration"),
+            warnings=item.strArr("warnings_and_cautions").ifBlank{item.strArr("warnings")},
+            contraindications=item.strArr("contraindications"),
+            adverseReactions=item.strArr("adverse_reactions"),
+            interactions=item.strArr("drug_interactions")
+        )
+    }
+}
+suspend fun searchDrugLabels(query:String):List<DrugLabelEntry>{
+    val clean=query.trim().replace("\"","")
+    if(clean.isBlank())throw OnlineError("请输入英文药名")
+    val term=URLEncoder.encode(clean,"UTF-8")
+    val url="https://api.fda.gov/drug/label.json?search=openfda.generic_name:%22$term%22+OR+openfda.brand_name:%22$term%22&limit=6"
+    return try{
+        parseOpenFdaLabels(http(url))
+    }catch(e:OnlineError){
+        if(e.message?.startsWith("HTTP 404")==true) emptyList() else throw e
+    }
+}
 fun Channel.headers():Map<String,String>{
     if(key.isBlank()||key.any{it.code !in 33..126})throw OnlineError("请填写有效的 API Key")
     return when(protocol){

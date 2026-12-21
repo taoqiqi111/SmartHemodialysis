@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -29,8 +30,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var pages by remember(p?.id){mutableStateOf(emptyList<Page>())}
     var progress by remember(p?.id){mutableStateOf("")}
     var notice by remember(p?.id){mutableStateOf("")}
-    var file by remember{mutableStateOf<File?>(null)}
+    var filePath by rememberSaveable(p?.id){mutableStateOf("")}
     var worker by remember{mutableStateOf<Job?>(null)}
+    var showAccessGuide by remember{mutableStateOf(false)}
+    var accessLitQuery by remember{mutableStateOf<String?>(null)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){notice="每次最多选择 6 张图片";return}
@@ -53,20 +56,27 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     else->"未匹配到档案字段，可展开识别文字对照录入"
                 }
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){notice="图片读取失败，请重新选择可访问的图片。"}
-            finally{progress="";file?.delete();file=null}
+            catch(e:Exception){notice="图片读取失败：${e.message?.take(60)?:"请重新选择可访问的图片"}"}
+            finally{
+                progress=""
+                if(filePath.isNotBlank()){runCatching{File(filePath).delete()};filePath=""}
+            }
         }
     }
     val cam=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->
-        file?.let{f->if(ok)load(listOf(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f)))else f.delete()}
+        if(filePath.isNotBlank()){
+            val f=File(filePath)
+            if(ok&&f.exists()) load(listOf(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f)))
+            else {runCatching{f.delete()};filePath=""}
+        }
     }
     val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
     fun shoot(){
         runCatching{
             val f=File.createTempFile("profile_scan",".jpg",File(ctx.cacheDir,"camera").apply{mkdirs()})
-            file=f
+            filePath=f.absolutePath
             cam.launch(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f))
-        }.onFailure{notice="无法打开相机，可从相册选择"}
+        }.onFailure{notice="无法打开相机：${it.message?.take(40)?:"可从相册选择"}"}
     }
     CardArea{
         Label("拍照识别导入",16,bold=true)
@@ -111,8 +121,39 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         }
         Label(if(draft.reviews.any{it.date==row.date}) "保存将更新这一天的记录。选择新日期可沿用当前内容。" else "保存将新增这一天的记录。",13,Muted)
         Field("血管通路",row.access){row=row.copy(access=it)}
+        Choices(vascularAccessQuickChoices,row.access){row=row.copy(access=it)}
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton({showAccessGuide=true}){
+                Icon(Icons.Outlined.MenuBook,null,Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("主流通路指南")
+            }
+            OutlinedButton({
+                val q=when{
+                    row.access.contains("AVG",true)||row.access.contains("人工血管")->"arteriovenous graft hemodialysis"
+                    row.access.contains("TCC",true)||row.access.contains("长期导管")->"tunneled cuffed hemodialysis catheter"
+                    row.access.contains("NCC",true)||row.access.contains("临时导管")->"non-tunneled central venous catheter hemodialysis"
+                    else->"hemodialysis vascular access arteriovenous fistula"
+                }
+                accessLitQuery=q
+            }){
+                Icon(Icons.Outlined.Search,null,Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("检索通路文献")
+            }
+        }
         Field("临床表现/体征（水肿、积液）",row.signs,true){row=row.copy(signs=it)}
     }
+    if(showAccessGuide) VascularAccessGuideDialog(
+        onDismiss={showAccessGuide=false},
+        onSelect={row=row.copy(access=it)},
+        onSearchLit={showAccessGuide=false;accessLitQuery=it}
+    )
+    if(accessLitQuery!=null) LiteratureSearchDialog(
+        title="血管通路文献（Europe PMC）",
+        initialQuery=accessLitQuery!!,
+        onDismiss={accessLitQuery=null}
+    )
     CardArea{
         Label("实际透析频率",18,bold=true)
         Label("请注明周期，例如 2 次/周",13,Muted)
@@ -156,8 +197,9 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var progress by remember{mutableStateOf("")}
     var warning by remember{mutableStateOf("")}
     var confirm by remember{mutableStateOf(false)}
-    var file by remember{mutableStateOf<File?>(null)}
+    var filePath by rememberSaveable{mutableStateOf("")}
     var worker by remember{mutableStateOf<Job?>(null)}
+    var drugDialogTab by remember{mutableStateOf<String?>(null)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
@@ -179,20 +221,27 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 }
                 confirm=false
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){warning="图片读取失败，请重新选择可访问的图片。"}
-            finally{progress="";file?.delete();file=null}
+            catch(e:Exception){warning="图片读取失败：${e.message?.take(60)?:"请重新选择可访问的图片"}"}
+            finally{
+                progress=""
+                if(filePath.isNotBlank()){runCatching{File(filePath).delete()};filePath=""}
+            }
         }
     }
     val cam=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->
-        file?.let{f->if(ok)load(listOf(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f)))else f.delete()}
+        if(filePath.isNotBlank()){
+            val f=File(filePath)
+            if(ok&&f.exists()) load(listOf(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f)))
+            else {runCatching{f.delete()};filePath=""}
+        }
     }
     val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
     fun shoot(){
         runCatching{
             val f=File.createTempFile("scan",".jpg",File(ctx.cacheDir,"camera").apply{mkdirs()})
-            file=f
+            filePath=f.absolutePath
             cam.launch(FileProvider.getUriForFile(ctx,ctx.packageName+".files",f))
-        }.onFailure{warning="无法打开相机，可从相册选择"}
+        }.onFailure{warning="无法打开相机：${it.message?.take(40)?:"可从相册选择"}"}
     }
     LaunchedEffect(Unit){
         when(mode){"拍照"->shoot();"相册"->album.launch(arrayOf("image/*"));"分享"->sharedUri?.let{load(listOf(it))}}
@@ -228,7 +277,40 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 Field("作者、公众号或链接",r.source){r=r.copy(source=it)}
                 Field("标签",r.tags){r=r.copy(tags=it)}
             }
-            "用药"->Choices(medGroups,r.group){r=r.copy(group=it)}
+            "用药"->{
+                Choices(medGroups,r.group){r=r.copy(group=it)}
+                val groupDrugs=commonDrugs.filter{it.group==r.group}
+                if(groupDrugs.isNotEmpty()){
+                    Label("常用药快选",13,Muted)
+                    Choices(groupDrugs.map{it.name},r.title){picked->
+                        val info=groupDrugs.find{it.name==picked}
+                        r=r.copy(title=picked,notes=if(r.notes.isBlank())info?.presetNotes.orEmpty() else r.notes)
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    OutlinedButton({drugDialogTab="内置说明书"}){
+                        Icon(Icons.Outlined.Medication,null,Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("常用药说明书")
+                    }
+                    OutlinedButton({drugDialogTab="在线检索"}){
+                        Icon(Icons.Outlined.Search,null,Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("在线查说明书")
+                    }
+                }
+            }
+        }
+        if(drugDialogTab!=null){
+            val matchedEn=commonDrugs.find{r.title.contains(it.name.take(3))||r.title.contains(it.enName,true)}?.enName.orEmpty()
+            DrugReferenceDialog(
+                initialTab=drugDialogTab!!,
+                initialGroup=if(drugDialogTab=="内置说明书") r.group else "全部",
+                initialQuery=matchedEn,
+                onDismiss={drugDialogTab=null},
+                onApply={d->r=r.copy(title=d.name,group=d.group,notes=d.presetNotes)},
+                onApplyTitle={t->r=r.copy(title=t)}
+            )
         }
         Field(when(kind){"用药"->"用量、频次、时间与途径（仅模拟）";"资料"->"原文 / 摘录";"透析"->"时长、体重、超滤量与血压";"症状"->"发作时间、表现与经过";else->"备注"},r.notes,true){r=r.copy(notes=it)}
         if(lab||doc||kind=="用药"){
