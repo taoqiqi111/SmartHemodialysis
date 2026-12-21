@@ -119,9 +119,10 @@ class MainActivity : ComponentActivity() {
 }
 
 internal val palette = lightColorScheme(
-    primary = Color(0xFF126093), onPrimary = Color.White, secondary = Color(0xFF006965),
-    secondaryContainer = Color(0xFFDCEFFA), onSecondaryContainer = Color(0xFF124F75),
-    background = Color(0xFFF2F6FA), surface = Color.White, onSurface = Color(0xFF132E47),
+    primary = Color(0xFF005C76), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD7EEF3), onPrimaryContainer = Color(0xFF003544), secondary = Color(0xFF006B60),
+    secondaryContainer = Color(0xFFD7EEF3), onSecondaryContainer = Color(0xFF004D63),
+    background = Color(0xFFF5F7FA), surface = Color.White, onSurface = Color(0xFF132E47),
     onBackground = Color(0xFF132E47), onSurfaceVariant = Color(0xFF496176),
     outline = Color(0xFF71879C), outlineVariant = Color(0xFFDCE6EF),
 )

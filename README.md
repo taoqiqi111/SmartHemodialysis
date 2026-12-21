@@ -75,3 +75,7 @@ sha256sum app/build/outputs/apk/debug/app-debug.apk
 ## 0.1.1 需求增补
 
 新增需求增补：`WECHAT_ARTICLE_IMPORT.md`（公众号文章导入、OCR、知识卡及验收）。本资料包为 0.1.1 文档版本，非 App 版本。
+
+## 0.1.0-rebuild01 · 应用重建
+
+新版从 P0-1 安全基础分支出发，删除旧 Workbench.kt，重新实现 ClinicalWorkspace.kt：独立首页、患者目录、AI 助手状态页、知识库状态页、设置导航。保留加密存储、患者档案编辑、PIN、备份与模型偏好实现；无 schema 变化，不删除旧数据。旧分支保留以便回滚。版本为仅合成数据开发版，尚未通过新版构建与临床验证。
