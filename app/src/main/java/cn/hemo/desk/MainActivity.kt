@@ -138,7 +138,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         else CardArea{records.forEach{r->TaskRow(d,r){open(r)}}}
                         ButtonBar("添加复查",Icons.Outlined.Add){nav("复查")}
                     }
-                    "AI 助手"->OnlinePage(d,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏题录")}}
+                    "AI 助手"->OnlinePage(d,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
                     "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
                     "知识库"->{
                         ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
@@ -157,7 +157,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "设置"->{
                         Banner("SmartHemodialysis  0.1.5  ·  仅支持合成数据测试，严禁录入真实患者信息或用于临床诊疗。")
                         CardArea{
-                            Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 PubMed",Icons.Outlined.Settings){push("接口配置")}
+                            Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 Europe PMC",Icons.Outlined.Settings){push("接口配置")}
                         }
                         CardArea{
                             Label("本机数据",17,bold=true)
@@ -168,7 +168,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         CardArea{
                             Label("功能状态",17,bold=true)
                             Label("中文图片识别  ·  内置离线模型")
-                            Label("PubMed 可联网检索。配置 API 后可在线问答。自动审方、危急值监测与系统通知尚未启用。",14,Muted)
+                            Label("Europe PMC 可联网检索并阅读开放获取全文。配置 API 后可在线问答。自动审方、危急值监测与系统通知尚未启用。",14,Muted)
                         }
                     }
                 }

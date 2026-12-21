@@ -7,7 +7,12 @@ import java.net.URI
 import java.net.URLEncoder
 import java.io.IOException
 import java.io.ByteArrayOutputStream
+import java.io.StringReader
 import java.net.HttpURLConnection
+import javax.xml.parsers.SAXParserFactory
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 
 val channels=listOf("硅基流动","PG Gemini","Claude","OpenAI","自定义")
 val protocols=listOf("Chat Completions","Gemini 原生","Claude 原生")
@@ -32,7 +37,13 @@ fun explain(e:Throwable):String=when(e){
     else->"返回格式不匹配，请核对接口协议和模型"
 }
 private class Status(val code:Int,val retry:String?):IOException()
-private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,String> = emptyMap()):JsonObject=withContext(Dispatchers.IO){
+private suspend fun httpText(
+    url:String,
+    body:JsonObject?=null,
+    headers:Map<String,String> = emptyMap(),
+    accept:String="application/json",
+    maxBytes:Int=2_000_000
+):String=withContext(Dispatchers.IO){
     for(attempt in 0..1){
         ensureActive()
         val c=URI(url).toURL().openConnection() as HttpURLConnection
@@ -41,7 +52,7 @@ private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,Str
             c.readTimeout=70000
             c.instanceFollowRedirects=false
             c.useCaches=false
-            c.setRequestProperty("Accept","application/json")
+            c.setRequestProperty("Accept",accept)
             headers.forEach{(k,v)->c.setRequestProperty(k,v)}
             if(body!=null){
                 c.doOutput=true
@@ -58,18 +69,18 @@ private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,Str
                     ensureActive()
                     val n=input.read(buf)
                     if(n<0)break
-                    if(bytes.size()+n>2_000_000)throw OnlineError("响应过大，请缩小查询范围")
+                    if(bytes.size()+n>maxBytes)throw OnlineError("响应过大，请缩小查询范围或打开网页版原文")
                     bytes.write(buf,0,n)
                 }
             }
-            return@withContext Json.parseToJsonElement(bytes.toString("UTF-8")).jsonObject
+            return@withContext bytes.toString("UTF-8")
         }catch(e:Status){
             val wait=e.retry?.toLongOrNull()?:if(e.retry==null)2L else 60L
             if(e.code in listOf(429,503)&&attempt==0&&wait in 0L..10L){c.disconnect();delay(wait*1000);continue}
             throw OnlineError("HTTP "+e.code+" · "+when(e.code){
                 401,403->"密钥或访问权限无效"
                 429->"达到调用上限，请稍后重试"
-                404,400,422->"请检查模型 ID、地址和协议"
+                404,400,422->"请检查请求地址、参数或原文是否开放"
                 in 300..399->"已阻止重定向，请填写最终接口地址"
                 else->"服务暂不可用"
             })
@@ -77,24 +88,190 @@ private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,Str
     }
     throw OnlineError("请稍后再试")
 }
+private suspend fun http(url:String,body:JsonObject?=null,headers:Map<String,String> = emptyMap()):JsonObject=
+    Json.parseToJsonElement(httpText(url,body,headers)).jsonObject
 private fun JsonObject.str(key:String)=get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
 private fun JsonObject.arr(key:String)=get(key)?.jsonArray.orEmpty().map{it.jsonObject}
-data class PubMedEntry(val id:String,val title:String,val journal:String,val date:String){
-    val link get()="https://pubmed.ncbi.nlm.nih.gov/$id/"
+private fun cleanMarkup(text:String)=text
+    .replace(Regex("<[^>]+>")," ")
+    .replace("&lt;","<")
+    .replace("&gt;",">")
+    .replace("&amp;","&")
+    .replace("&quot;","\"")
+    .replace("&#39;","'")
+    .replace(Regex("\\s+")," ")
+    .trim()
+data class PaperEntry(
+    val id:String,
+    val source:String,
+    val title:String,
+    val authors:String,
+    val journal:String,
+    val date:String,
+    val abstractText:String="",
+    val pmid:String="",
+    val pmcid:String="",
+    val doi:String="",
+    val openAccess:Boolean=false,
+    val inEpmc:Boolean=false,
+    val htmlUrl:String="",
+    val pdfUrl:String=""
+){
+    val badge get()=when{
+        pmcid.isNotBlank()->pmcid
+        pmid.isNotBlank()->"PMID $pmid"
+        source.isNotBlank()&&id.isNotBlank()->"$source $id"
+        else->id
+    }
+    val canReadFullText get()=pmcid.matches(Regex("PMC[0-9]+"))&&(openAccess||inEpmc)
+    val link get()=when{
+        htmlUrl.isNotBlank()->htmlUrl
+        pmcid.matches(Regex("PMC[0-9]+"))->"https://europepmc.org/articles/$pmcid"
+        pmid.matches(Regex("[0-9]+"))->"https://europepmc.org/article/MED/$pmid"
+        source.isNotBlank()&&id.isNotBlank()->"https://europepmc.org/article/$source/$id"
+        doi.isNotBlank()->"https://doi.org/$doi"
+        else->"https://europepmc.org/"
+    }
 }
-fun parsePapers(data:JsonObject,ids:List<String>)=ids.mapNotNull{id->
-    if(!id.matches(Regex("[0-9]+")))return@mapNotNull null
-    val item=data["result"]?.jsonObject?.get(id)?.jsonObject?:return@mapNotNull null
-    item.str("title").takeIf{it.isNotBlank()}?.let{PubMedEntry(id,it,item.str("source"),item.str("pubdate"))}
+data class PaperSection(val heading:String,val paragraphs:List<String>)
+data class PaperFullText(val title:String,val sections:List<PaperSection>){
+    fun toPlainText(maxChars:Int=45000):String{
+        val raw=buildString{
+            if(title.isNotBlank()){append(title);append("\n\n")}
+            sections.forEach{sec->
+                if(sec.heading.isNotBlank()){append("## ");append(sec.heading);append("\n")}
+                sec.paragraphs.forEach{append(it);append("\n\n")}
+            }
+        }.trim()
+        return if(raw.length>maxChars) raw.take(maxChars)+"\n\n（已截断，完整原文请打开网页或 PDF）" else raw
+    }
 }
-suspend fun papers(query:String):List<PubMedEntry>{
-    val base="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
-    val term=URLEncoder.encode(query.trim(),"UTF-8")
-    val search=http(base+"esearch.fcgi?db=pubmed&retmode=json&retmax=8&sort=relevance&term="+term)
-    val ids=search["esearchresult"]?.jsonObject?.get("idlist")?.jsonArray?.map{it.jsonPrimitive.content}?.filter{it.matches(Regex("[0-9]+"))}?:throw OnlineError("PubMed 暂未返回有效结果")
-    if(ids.isEmpty())return emptyList()
-    delay(500)
-    return parsePapers(http(base+"esummary.fcgi?db=pubmed&retmode=json&id="+ids.joinToString(",")),ids)
+private fun safeUrl(url:String):String=url.trim().takeIf{it.startsWith("https://")||it.startsWith("http://")}.orEmpty()
+fun parsePapers(data:JsonObject):List<PaperEntry>{
+    val items=data["resultList"]?.jsonObject?.get("result")?.jsonArray.orEmpty()
+    return items.mapNotNull{el->
+        val item=el as? JsonObject?:return@mapNotNull null
+        val title=cleanMarkup(item.str("title"))
+        if(title.isBlank())return@mapNotNull null
+        val journalInfo=item["journalInfo"]?.jsonObject
+        val journal=journalInfo?.get("journal")?.jsonObject?.str("title")?.takeIf{it.isNotBlank()}
+            ?:item.str("bookOrReportDetails").ifBlank{item.str("source")}
+        val date=journalInfo?.str("dateOfPublication")?.takeIf{it.isNotBlank()}
+            ?:item.str("firstPublicationDate").ifBlank{item.str("pubYear")}
+        val urls=item["fullTextUrlList"]?.jsonObject?.get("fullTextUrl")?.jsonArray.orEmpty().mapNotNull{it as? JsonObject}
+        val oaUrls=urls.filter{it.str("availabilityCode").equals("OA",true)}
+        val htmlUrl=(oaUrls+urls).firstOrNull{it.str("documentStyle").equals("html",true)}?.str("url").orEmpty()
+        val pdfUrl=(oaUrls+urls).firstOrNull{it.str("documentStyle").equals("pdf",true)}?.str("url").orEmpty()
+        PaperEntry(
+            id=item.str("id"),
+            source=item.str("source"),
+            title=title,
+            authors=item.str("authorString"),
+            journal=cleanMarkup(journal),
+            date=date,
+            abstractText=cleanMarkup(item.str("abstractText")),
+            pmid=item.str("pmid"),
+            pmcid=item.str("pmcid"),
+            doi=item.str("doi"),
+            openAccess=item.str("isOpenAccess").equals("Y",true),
+            inEpmc=item.str("inEPMC").equals("Y",true),
+            htmlUrl=safeUrl(htmlUrl),
+            pdfUrl=safeUrl(pdfUrl)
+        )
+    }
+}
+fun parseFullTextXml(xml:String):PaperFullText{
+    val factory=SAXParserFactory.newInstance()
+    factory.isNamespaceAware=false
+    runCatching{factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true)}
+    runCatching{factory.setFeature("http://xml.org/sax/features/external-general-entities",false)}
+    runCatching{factory.setFeature("http://xml.org/sax/features/external-parameter-entities",false)}
+    runCatching{factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd",false)}
+    val parser=factory.newSAXParser()
+    var articleTitle=""
+    val sections=mutableListOf<PaperSection>()
+    val stack=mutableListOf<String>()
+    val titleBuf=StringBuilder()
+    var inArticleTitle=false
+    var inAbstract=false
+    var inBody=false
+    var inSecTitle=false
+    var inParagraph=false
+    var skipDepth=0
+    val secTitleBuf=StringBuilder()
+    val paraBuf=StringBuilder()
+    var currentHeading=""
+    val currentParas=mutableListOf<String>()
+    fun flushSection(){
+        if(currentParas.isNotEmpty()){
+            sections+=PaperSection(currentHeading,currentParas.toList())
+            currentParas.clear()
+        }
+        currentHeading=""
+    }
+    val handler=object:DefaultHandler(){
+        override fun startElement(uri:String?,localName:String?,qName:String,attributes:Attributes?){
+            stack+=qName
+            if(qName in setOf("ref-list","table-wrap","fig","fn-group","ack","glossary")) skipDepth++
+            when(qName){
+                "article-title"->if(stack.contains("article-meta")&&articleTitle.isBlank()){inArticleTitle=true;titleBuf.setLength(0)}
+                "abstract"->if(skipDepth==0){flushSection();inAbstract=true;currentHeading="Abstract"}
+                "body"->if(skipDepth==0){flushSection();inBody=true}
+                "sec"->if(inBody&&skipDepth==0){flushSection()}
+                "title"->if((inBody||inAbstract)&&skipDepth==0&&!inParagraph&&stack.size>=2&&stack[stack.size-2] in setOf("sec","abstract")){
+                    inSecTitle=true;secTitleBuf.setLength(0)
+                }
+                "p"->if((inBody||inAbstract)&&skipDepth==0&&!inParagraph){
+                    inParagraph=true;paraBuf.setLength(0)
+                }
+            }
+        }
+        override fun characters(ch:CharArray,start:Int,length:Int){
+            if(skipDepth>0)return
+            if(inArticleTitle) titleBuf.append(ch,start,length)
+            if(inSecTitle) secTitleBuf.append(ch,start,length)
+            if(inParagraph) paraBuf.append(ch,start,length)
+        }
+        override fun endElement(uri:String?,localName:String?,qName:String){
+            when(qName){
+                "article-title"->if(inArticleTitle){
+                    articleTitle=cleanMarkup(titleBuf.toString());inArticleTitle=false
+                }
+                "title"->if(inSecTitle){
+                    val heading=cleanMarkup(secTitleBuf.toString())
+                    if(heading.isNotBlank()) currentHeading=if(inAbstract&&currentHeading=="Abstract")"Abstract · $heading" else heading
+                    inSecTitle=false
+                }
+                "p"->if(inParagraph){
+                    val text=cleanMarkup(paraBuf.toString())
+                    if(text.isNotBlank()) currentParas+=text
+                    inParagraph=false
+                }
+                "sec"->if(inBody&&skipDepth==0){flushSection()}
+                "abstract"->if(inAbstract&&skipDepth==0){flushSection();inAbstract=false}
+                "body"->if(inBody&&skipDepth==0){flushSection();inBody=false}
+            }
+            if(qName in setOf("ref-list","table-wrap","fig","fn-group","ack","glossary")&&skipDepth>0) skipDepth--
+            if(stack.isNotEmpty()) stack.removeAt(stack.size-1)
+        }
+    }
+    parser.parse(InputSource(StringReader(xml)),handler)
+    flushSection()
+    if(sections.isEmpty())throw OnlineError("未解析出开放全文正文，请尝试打开网页或 PDF 原文")
+    return PaperFullText(articleTitle,sections)
+}
+suspend fun papers(query:String,openAccessOnly:Boolean=true):List<PaperEntry>{
+    val q=query.trim()
+    val fullQuery=if(openAccessOnly)"($q) AND OPEN_ACCESS:y" else q
+    val encoded=URLEncoder.encode(fullQuery,"UTF-8")
+    val url="https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=$encoded&format=json&pageSize=8&resultType=core"
+    return parsePapers(http(url))
+}
+suspend fun fetchFullText(pmcid:String):PaperFullText{
+    val cleanId=pmcid.trim().uppercase()
+    if(!cleanId.matches(Regex("PMC[0-9]+")))throw OnlineError("该文献暂无有效的 PMC 编号，无法直接读取全文")
+    val url="https://www.ebi.ac.uk/europepmc/webservices/rest/$cleanId/fullTextXML"
+    return parseFullTextXml(httpText(url,accept="application/xml",maxBytes=5_000_000))
 }
 fun Channel.headers():Map<String,String>{
     if(key.isBlank()||key.any{it.code !in 33..126})throw OnlineError("请填写有效的 API Key")
