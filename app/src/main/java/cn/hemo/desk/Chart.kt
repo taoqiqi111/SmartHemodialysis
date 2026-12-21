@@ -47,7 +47,7 @@ import java.time.temporal.ChronoUnit
                         verticalArrangement=Arrangement.spacedBy(2.dp)
                     ){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                            Label(m.display,11,Muted,Modifier.weight(1f),lines=1)
+                            Label(m.display,11,Muted,modifier=Modifier.weight(1f),lines=1)
                             Label(flag,10,accent,true)
                         }
                         Label(m.value,17,if(m.status=="empty")Muted else Ink,true,lines=1)
