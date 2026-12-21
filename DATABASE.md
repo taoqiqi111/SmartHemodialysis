@@ -101,3 +101,13 @@ Room/SQLite 加密。以下为逻辑 schema，实际迁移由 Codex 实现并验
 ## 0.1.1 需求增补
 
 公众号文章导入、来源块、知识卡、引用关系增补：见 `WECHAT_ARTICLE_IMPORT.md` 第6节。
+
+## 工程映射 · 0.1.0-dev01（仅 SYNTH）
+
+Room 导出的实际 schema 位于 `core/data/schemas/cn.smarthemodialysis.data.WorkspaceDatabase/`。v1 是内部模型偏好基线，v2 使用 Room AutoMigration 增表，保留原模型与任务关系。无破坏性迁移回退。v1 未向临床或用户发布。
+
+- `patient.id` 使用 SYNTH- + 随机 UUID，编号、姓名与 UUID 分离。patient_identifier、patient_profile 目前分别为一对一外键。机构、标识类型、以独立密钥计算的 HMAC 组合唯一。姓名只参与本地显示和同名提醒。标识和姓名由整库加密保护。
+- `patient_revision` 主键为 patientId 与 version，冻结每次合成档案快照。保存、归档、恢复以当前选中 ID 及旧快照版本校验，在同一 Room 事务更新索引列、关联表、快照与审计。归档不删除身份。时间使用 epoch 毫秒和来源时区，出生年月、透析起始日期按原精度保存。身高、体重及尿量用精确十进制文本，缺失不补零。
+- 现阶段病史类字段为手动输入的档案摘要，不产生正式 condition、allergy_intolerance、medication_order、dialysis_prescription、vascular_access 或审批记录。多标识与上述结构化历史仍按本文原计划实施。models/assignments 是 provider_config/task_route 的本机候选偏好子集，模型删除时级联解除分配。
+- `audit_event` 保留本机操作、患者 UUID、记录版本、时间、结果和 SHA-256 前后摘要链。当前只能提供有限的完整性检查，未实现独立审计权限或外部可信锚点。恢复保留本机审计，导入其他来源历史时重建链。
+- 当前使用 TRUNCATE 日志，首次升级到 v2 前在应用私有 noBackup 目录保留加密主库副本。恢复文件使用独立的逻辑格式 SHD-SYNTH-01，包含 schema、档案全版本、偏好及审计，最大 16 MiB。本版无附件、启用规则和检索索引。只接受同 schema 的合成备份，内存验证后在单一事务替换，错误回滚。后续跨版恢复和迁移须先增加兼容测试。

@@ -82,3 +82,9 @@ AI 分析：LOCAL_TRIAGE→CONTEXT_READY→RETRIEVING→GENERATING→VERIFYING�
 ## 6. 构建、分发与可维护性
 
 Gradle Wrapper、版本目录、依赖锁定、CI runner 安装兼容 SDK/JDK；PR 执行 unit/lint/build，仪器测试可单独 job。生成 debug APK + checksum、测试报告；发布签名密钥只在受控环境。版本化 schema、规则、prompt、索引、报告模板。严禁 CI 使用真实资料或生产 API Key；网络集成测试 opt-in。临床版单独受控分发，开发版明显水印且不允许真实数据。
+
+## 已落地边界 · P0-1
+
+- `:app` 负责 Compose 导航、应用锁生命周期、文件选择及界面状态。离开前保存，退后台或闲置锁定。界面通过 PatientRepository 与偏好接口访问数据，不执行 SQL。未引入网络客户端或后台传输。
+- `:core:domain` 为 JVM Kotlin，定义合成档案、输入约束、日期精度、患者仓库契约、模型偏好、默认禁止临床使用的独立安全策略和备份加密格式。
+- `:core:data` 负责 Room、SQLCipher、Android Keystore、迁移、档案事务、审计、备份与恢复。Workspace 为单次解锁会话，锁定撤销访问并关闭数据库。授权范围仅单机合成库。后续拆分沿用原模块规划。
