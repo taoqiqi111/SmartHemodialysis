@@ -1,0 +1,33 @@
+name: Check exported online APK
+on:
+  push:
+    paths: ['.github/workflows/verify.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Android build run ID
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SmartHemodialysis
+          path: install
+          run-id: ${{ inputs.run_id || '50797696227' }}
+          github-token: ${{ github.token }}
+      - run: bash ci/emulator.sh install/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Screenshots
+          path: checks/*.png

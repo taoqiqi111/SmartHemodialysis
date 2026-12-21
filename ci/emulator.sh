@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+# The ephemeral Android runner has no use for its preloaded .NET SDK.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+  sudo rm -rf /usr/share/dotnet
+fi
 sdkmanager --list > /tmp/packages
 image=$(awk '$1 ~ /^system-images;android-37([.][0-9]+)?;google_apis;x86_64$/ {print $1;exit}' /tmp/packages)
 if [[ -z "$image" ]]; then
