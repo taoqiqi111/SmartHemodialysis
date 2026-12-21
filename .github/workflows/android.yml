@@ -1,5 +1,8 @@
 name: Android preview
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ['ci/**', '**.md', '.github/workflows/**']
+  workflow_dispatch:
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
