@@ -26,20 +26,21 @@ sed -i "/^disk.dataPartition.size/d" "$ANDROID_AVD_HOME/testDesk.avd/config.ini"
 echo "disk.dataPartition.size=2048M" >> "$ANDROID_AVD_HOME/testDesk.avd/config.ini"
 emulator -list-avds
 sudo chown "$USER" /dev/kvm
-"$ANDROID_HOME/emulator/emulator" -avd testDesk -partition-size 2048 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none -cores 2 -memory 2304 > /tmp/device.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd testDesk -partition-size 2048 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -camera-back none -camera-front none -cores 2 -memory 3072 > /tmp/device.log 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 6
 kill -0 "$pid" || { cat /tmp/device.log; exit 1; }
 timeout 120 adb wait-for-device || { tail -100 /tmp/device.log; exit 1; }
 timeout 200 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
-sleep 5
+sleep 25
 adb shell input keyevent 82
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb shell wm size 1080x2400
-adb shell wm density 420
+adb shell wm size 810x1800
+adb shell wm density 315
+sleep 10
 adb install -r -t "$1"
 mkdir -p checks
 python3 ci/check.py || { adb logcat -d -b crash | tail -80; exit 1; }

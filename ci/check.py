@@ -13,13 +13,19 @@ def screenshot(name):
     Path('checks/'+name+'.png').write_bytes(sp.check_output(['adb','exec-out','screencap','-p']))
 
 def find(label, click=False):
-    for _ in range(6):
+    for _ in range(10):
         time.sleep(1)
         shell('uiautomator','dump','/sdcard/ui.xml')
         if not shell("ls /sdcard/ui.xml 2>/dev/null || true"):
             continue
         raw=shell('cat','/sdcard/ui.xml')
         root=ET.fromstring(raw)
+        if "System UI isn" in raw and "Wait" in raw:
+            for el in root.iter("node"):
+                if el.get("text")=="Wait":
+                    x,y,u,v=map(int,re.findall(r"\d+",el.get("bounds")))
+                    shell("input","tap",(x+u)//2,(y+v)//2)
+            continue
         for node in root.iter('node'):
             if label == node.get('text','') or (label != '患者' and label in node.get('text','')):
                 x,y,u,v=map(int,re.findall(r'\d+',node.get('bounds')))

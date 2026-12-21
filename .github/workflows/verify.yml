@@ -1,7 +1,7 @@
 name: Check exported online APK
 on:
   push:
-    paths: ['.github/workflows/verify.yml']
+    paths: ['.github/workflows/verify.yml','ci/check.py']
   workflow_dispatch:
     inputs:
       run_id:
