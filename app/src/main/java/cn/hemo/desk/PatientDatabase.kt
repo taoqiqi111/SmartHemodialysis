@@ -72,6 +72,7 @@ val MIGRATION_1_2=object:Migration(1,2){
 internal fun validateDatabaseLayout(d:Desk){
     require(d.people.all{it.id.isNotBlank()} && d.people.map{it.id}.toSet().size==d.people.size){"患者标识重复或缺失"}
     require(d.records.all{it.id.isNotBlank()} && d.records.map{it.id}.toSet().size==d.records.size){"记录标识重复或缺失"}
+    validateHospitalIdentities(d.people)
     val ids=d.people.map{it.id}.toSet()
     require(d.records.all{if(it.kind=="资料")it.owner.isEmpty() else it.owner in ids}){"存在归属不明确的记录"}
 }

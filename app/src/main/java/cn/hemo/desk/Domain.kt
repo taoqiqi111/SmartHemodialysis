@@ -7,7 +7,7 @@ import java.util.UUID
 fun uid() = UUID.randomUUID().toString()
 fun today() = LocalDate.now().toString()
 @Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false,
-    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory()){
+    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory(),val hospitalIdentities:List<HospitalIdentity> = emptyList()){
     fun withReview(row:DialysisReview)=copy(reviews=(reviews.filterNot{it.date==row.date}+row).sortedByDescending{it.date})
     fun summary()=listOf(code,sex,age.takeIf{it.isNotBlank()}?.plus(" 岁").orEmpty(),schedule).filter{it.isNotBlank()}.joinToString("  ")
 }
@@ -20,7 +20,7 @@ fun today() = LocalDate.now().toString()
     val anticoagulant:String="",val dryKg:String=""
 )
 @Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
-@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false)
+@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false,val idIssuer:String="",val reportedSex:String="",val reportedAge:String="")
 @Serializable data class MedicationPlan(
     val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
     val frequency:String="",val route:String="",val timing:String="",val indication:String="",
@@ -39,7 +39,9 @@ fun today() = LocalDate.now().toString()
         require(p.reviews.all{it.dryKg.isBlank() || (it.dryKg.matches(Regex("[0-9]+([.][0-9]+)?")) && it.dryKg.toDoubleOrNull()?.let{v->v.isFinite() && v>0}==true)}){"干体重请填写大于 0 的数字，单位 kg"}
         require(p.firstDate.isBlank() || p.reviews.all{it.date>=p.firstDate}){"记录日期不能早于首次透析时间"}
         require(people.none {it.id!=p.id && it.code.equals(p.code,true)}){"编号已存在，请核对档案"}
-        return copy(people=people.filterNot{it.id==p.id}+p)
+        val updated=people.filterNot{it.id==p.id}+p
+        validateHospitalIdentities(updated)
+        return copy(people=updated)
     }
     fun save(r:Record):Desk {
         require(r.title.isNotBlank()){"请填写标题"}
@@ -47,6 +49,8 @@ fun today() = LocalDate.now().toString()
         require(if(r.kind=="资料") r.owner=="" else people.any{it.id==r.owner&&!it.archived}){"请先选择有效的演示档案"}
         require(records.none{it.id==r.id && (it.owner!=r.owner || it.kind!=r.kind)}){"记录归属不一致"}
         if(r.kind=="化验"){
+            val identity=checkLabIdentity(r.labMetadata,people.firstOrNull{it.id==r.owner},people)
+            require(identity!=IdentityCheck.CONFLICT&&identity!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确"}
             require(r.rows.isNotEmpty()){"请录入并核对至少一项化验"}
             require(r.rows.distinctBy{it.key}.size==r.rows.size){"存在同名项目，请补充标本或检测方法区分"}
             require(records.none{it.id!=r.id && it.owner==r.owner && it.date==r.date && it.group==r.group && it.rows==r.rows}){"相同化验已保存，请核对日期与阶段"}

@@ -29,7 +29,7 @@ fun labDraft(raw:String):LabDraft{
     fun field(vararg names:String):String{
         for(line in lines)for(name in names){
             val match=Regex("""(?:^|\s)"""+Regex.escape(name)+"""\s*[:：]\s*(.+)$""").find(line)?:continue
-            return match.groupValues[1].split(Regex("""\s+(?:性别|年龄|ID|编号|样本编号|样本类型|标本类型|病区|病床号|床号|临床诊断|条码号|送检机构|送检医生|报告时间|收样时间|采样时间|采集时间)\s*[:：]""")).first().trim().take(120)
+            return match.groupValues[1].split(Regex("""\s+(?:性别|年龄|ID|编号|样本编号|样本类型|标本类型|病区|病床号|床号|临床诊断|条码号|送检机构|送检医生|报告时间|收样时间|采样时间|采集时间|患者ID所属医院|患者编号所属医院|ID所属医院|发号医院|检验机构|报告机构)\s*[:：]""")).first().trim().take(120)
         }
         return ""
     }
@@ -37,6 +37,9 @@ fun labDraft(raw:String):LabDraft{
     val meta=LabMetadata(
         reportedName=field("患者姓名","姓名"),
         reportedId=field("患者编号","患者ID","病人ID","ID"),
+        idIssuer=field("患者ID所属医院","患者编号所属医院","ID所属医院","发号医院"),
+        reportedSex=field("性别").takeIf{it in listOf("男","女")}.orEmpty(),
+        reportedAge=Regex("""^\s*(\d{1,3})\s*岁?\s*$""").matchEntire(field("年龄"))?.groupValues?.get(1)?.takeIf{(it.toIntOrNull()?:-1) in 0..150}.orEmpty(),
         sampleDate=explicitDate(sample).orEmpty(),
         sampleTime=Regex("""\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b""").find(sample)?.value.orEmpty(),
         institution=field("检验机构","送检机构","报告机构"),
@@ -56,18 +59,8 @@ fun labDraft(raw:String):LabDraft{
 }
 
 enum class IdentityCheck { MISSING, MATCH, CONFLICT, AMBIGUOUS, EXTERNAL_ID_UNLINKED }
-fun checkLabIdentity(meta:LabMetadata,selected:Patient?,people:List<Patient>):IdentityCheck{
-    if(selected==null)return IdentityCheck.MISSING
-    val name=meta.reportedName.trim()
-    val id=meta.reportedId.trim()
-    if(name.isBlank()&&id.isBlank())return IdentityCheck.MISSING
-    if(name.isNotBlank()&&!name.equals(selected.name.trim(),true))return IdentityCheck.CONFLICT
-    val byId=people.filter{id.isNotBlank()&&it.code.equals(id,true)}
-    if(byId.any{it.id!=selected.id})return IdentityCheck.CONFLICT
-    if(id.isNotBlank()&&byId.isEmpty())return IdentityCheck.EXTERNAL_ID_UNLINKED
-    if(name.isNotBlank()&&people.count{it.name.trim().equals(name,true)}>1&&byId.none{it.id==selected.id})return IdentityCheck.AMBIGUOUS
-    return IdentityCheck.MATCH
-}
+fun checkLabIdentity(meta:LabMetadata,selected:Patient?,people:List<Patient>):IdentityCheck=
+    checkScopedLabIdentity(meta,selected,people)
 fun comparableRow(row:ResultRow):ResultRow{
     val canonical=canonicalLab(row.key)
     val unit=row.unit.trim().lowercase(Locale.ROOT)
