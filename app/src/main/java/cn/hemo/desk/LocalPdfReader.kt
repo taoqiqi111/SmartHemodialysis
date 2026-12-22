@@ -35,14 +35,24 @@ private data class PdfFrame(val bitmap:Bitmap?,val count:Int,val error:String=""
 }
 @Composable fun LocalPdfDialog(uri:Uri,onDismiss:()->Unit){
     val ctx=LocalContext.current
-    var page by remember(uri){mutableStateOf(0)}
-    var zoom by remember(uri){mutableStateOf(1f)}
-    val frame by produceState<PdfFrame?>(null,uri,page){
+    PdfReaderContent(uri.toString(),{require(uri.scheme=="content");ctx.contentResolver.openFileDescriptor(uri,"r")?:error("无法打开文件")},onDismiss)
+}
+@Composable fun ArchivedPdfDialog(id:String,bytes:ByteArray,onDismiss:()->Unit){
+    val ctx=LocalContext.current
+    PdfReaderContent(id,{
+        val file=java.io.File.createTempFile("reader-pdf-",".tmp",ctx.cacheDir)
+        try{file.writeBytes(bytes);android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY)}finally{file.delete()}
+    },onDismiss)
+}
+@Composable private fun PdfReaderContent(id:String,open:()->android.os.ParcelFileDescriptor,onDismiss:()->Unit){
+    val ctx=LocalContext.current
+    var page by remember(id){mutableStateOf(0)}
+    var zoom by remember(id){mutableStateOf(1f)}
+    val frame by produceState<PdfFrame?>(null,id,page){
         value=null
         value=withContext(Dispatchers.IO){
             try{
-                require(uri.scheme=="content")
-                val fd=ctx.contentResolver.openFileDescriptor(uri,"r")?:error("无法打开文件")
+                val fd=open()
                 val renderer=try{PdfRenderer(fd)}catch(e:Exception){fd.close();throw e}
                 renderer.use{r->
                     val count=r.pageCount

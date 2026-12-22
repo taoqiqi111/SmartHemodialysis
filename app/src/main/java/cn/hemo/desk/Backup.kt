@@ -54,7 +54,7 @@ fun decryptBackup(encrypted:ByteArray,password:String):ByteArray{
     c.updateAAD(magic+salt+iv)
     return c.doFinal(encrypted,magic.size+28,encrypted.size-magic.size-28)
 }
-private fun imageIds(d:Desk):Set<String> = d.records.flatMap{it.photo.split(",").filter(String::isNotBlank)}.toSet()
+private fun imageIds(d:Desk):Set<String> = d.records.flatMap{it.photo.split(",").filter(String::isNotBlank)+archiveIds(it)}.toSet()
 fun sanitizedBackupDesk(d:Desk)=d.copy(connections=emptyMap(),studyRoutes=emptyMap())
 fun validateBackup(payload:BackupPayload):Map<String,ByteArray>{
     require(payload.schema==1&&payload.desk.connections.isEmpty()&&payload.desk.studyRoutes.isEmpty()){"不支持的备份或含接口配置"}
@@ -62,9 +62,16 @@ fun validateBackup(payload:BackupPayload):Map<String,ByteArray>{
     require(d.people.size<=10000&&d.records.size<=100000&&d.people.map{it.id}.distinct().size==d.people.size&&d.records.map{it.id}.distinct().size==d.records.size){"档案或记录数量异常"}
     require(d.people.map{it.code.lowercase()}.distinct().size==d.people.size&&d.people.all{it.id.isNotBlank()&&it.name.isNotBlank()&&it.code.isNotBlank()}){"档案标识不合法"}
     require(d.records.all{it.id.isNotBlank()&&it.title.isNotBlank()&&runCatching{java.time.LocalDate.parse(it.date)}.isSuccess&&if(it.kind=="资料")it.owner.isBlank() else d.people.any{p->p.id==it.owner}}){"记录日期或归属不合法"}
+    d.records.forEach{it.articleArchive?.let(::validateArchive)}
     val ids=imageIds(d)
     require(ids==payload.images.keys&&ids.all{it!="state"&&it.matches(Regex("[a-zA-Z0-9-]{1,80}"))}){"附件索引异常"}
-    return payload.images.mapValues{(_,encoded)->Base64.getDecoder().decode(encoded).also{require(it.isNotEmpty()&&it.size<=30*1024*1024){"附件损坏或过大"}}}
+    val decoded=payload.images.mapValues{(_,encoded)->Base64.getDecoder().decode(encoded).also{require(it.isNotEmpty()&&it.size<=30*1024*1024){"附件损坏或过大"}}}
+    d.records.forEach{r->r.articleArchive?.blobs()?.forEach{blob->
+        val bytes=ByteArrayOutputStream(blob.length)
+        blob.chunks.forEach{id->val part=decoded.getValue(id);require(part.size<=384*1024&&bytes.size()+part.size<=blob.length);bytes.write(part)}
+        require(bytes.size()==blob.length&&archiveHash(bytes.toByteArray())==blob.sha256){"公众号归档附件校验失败"}
+    }}
+    return decoded
 }
 suspend fun writeBackup(ctx:Context,uri:Uri,vm:DeskModel,d:Desk,password:String)=withContext(Dispatchers.IO){
     val safe=sanitizedBackupDesk(d)
@@ -111,7 +118,7 @@ suspend fun readBackup(ctx:Context,uri:Uri,password:String):Pair<Desk,Map<String
             finally{working=false;password="";repeat=""}
         }}
     }
-    Banner("加密备份只适用于本版合成测试数据。包含档案、化验、文献及现有图片；不包含 API 密钥或接口配置。密码无法找回。恢复仅允许空档案，避免覆盖现有资料。")
+    Banner("加密备份只适用于本版合成测试数据。包含档案、化验、文献、公众号原件及PDF；翻译缓存不随备份迁移。不包含 API 密钥或接口配置。密码无法找回。恢复仅允许空档案，避免覆盖现有资料。")
     OutlinedTextField(password,{password=it},label={Text("备份密码（至少12字符）")},visualTransformation=PasswordVisualTransformation(),enabled=!working,modifier=Modifier.fillMaxWidth())
     OutlinedTextField(repeat,{repeat=it},label={Text("重复密码（导出时）")},visualTransformation=PasswordVisualTransformation(),enabled=!working,modifier=Modifier.fillMaxWidth())
     Button(onClick={export.launch("SmartHemodialysis-"+today()+".shbackup")},enabled=!working&&password.length>=12&&password==repeat){Text("导出加密备份")}

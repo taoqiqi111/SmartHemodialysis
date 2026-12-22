@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 
 @Composable fun LabelReader(r:PublicDrugLabel,onDismiss:()->Unit,collect:(Record)->Unit){
     val scope=rememberCoroutineScope()
+    val ctx=LocalContext.current
     var section by remember(r.id){mutableStateOf(0)}
     var openEnhanced by remember(r.id){mutableStateOf(false)}
     var mode by remember(r.id){mutableStateOf("原文")}
@@ -27,6 +29,10 @@ import kotlinx.coroutines.launch
     var status by remember{mutableStateOf("")}
     var job by remember{mutableStateOf<Job?>(null)}
     val current=r.sections.getOrNull(section)
+    LaunchedEffect(r.id,section){
+        val selected=section
+        current?.let{ReaderTranslationCache.read(ctx,listOf(it.second))?.singleOrNull()?.let{zh->if(section==selected)translations=translations+(selected to zh)}}
+    }
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         Surface(Modifier.fillMaxSize(),color=Paper){
             Column(Modifier.fillMaxSize().safeDrawingPadding()){
@@ -52,13 +58,13 @@ import kotlinx.coroutines.launch
                             val index=section;val body=current.second
                             job=scope.launch{
                                 try{
-                                    val zh=googleLabelTranslation(body,wifi){status=it}
+                                    val zh=cachedLabelTranslation(ctx,body,wifi){status=it}
                                     translations=translations+(index to zh);mode="双语对照";status="当前章节翻译完成"
                                 }catch(e:CancellationException){status="已取消";throw e}
                                 catch(e:Exception){status="翻译失败："+explain(e)}
                                 finally{job=null}
                             }
-                        },enabled=job==null){Text(if(translations.containsKey(section))"重新翻译本章节" else "Google 翻译本章节")}
+                        },enabled=job==null){Text(if(translations.containsKey(section))"读取已缓存译文" else "Google 翻译本章节")}
                         if(job!=null){LinearProgressIndicator(Modifier.fillMaxWidth());TextButton({job?.cancel()}){Text("取消")}}
                         if(status.isNotBlank())Label(status,13,Muted)
                         if(translations.containsKey(section))Choices(listOf("原文","双语对照","中文"),mode){mode=it}

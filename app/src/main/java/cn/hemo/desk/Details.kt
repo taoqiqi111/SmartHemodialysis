@@ -163,7 +163,8 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         if(r.kind=="用药"){
             Label(medicationSummary(r),16)
         }else if(r.notes.isNotBlank()||r.richHtml.isNotBlank()){
-            if(r.kind=="资料"&&r.owner.isBlank()){
+            if(r.articleArchive!=null){ArchivedArticleActions(vm,r)}
+            else if(r.kind=="资料"&&r.owner.isBlank()){
                 OutlinedButton({fullRich=true},modifier=Modifier.fillMaxWidth()){Text("打开统一医学阅读器")}
                 if(r.richHtml.isNotBlank())Choices(listOf("原排版","纯文本"),viewMode){viewMode=it}
                 if(r.richHtml.isNotBlank()&&viewMode=="原排版")Label("图文版请在全屏阅读器中打开；外部图片需主动加载，原文样式可能简化。",13,Muted)

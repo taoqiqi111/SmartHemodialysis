@@ -66,10 +66,14 @@ class DeskModel(app:Application):AndroidViewModel(app) {
             runCatching { withContext(Dispatchers.IO){
                 db.runInTransaction(Runnable{
                     if(reset)db.data().clear()
+                    else {
+                        val keep=new.records.flatMap{archiveIds(it)}.toSet()
+                        data?.records.orEmpty().flatMap{archiveIds(it)}.filterNot{it in keep}.forEach{db.data().remove(it)}
+                    }
                     images.forEach{(id,bytes)->put(id,bytes)}
                     put("state",Json.encodeToString(new).toByteArray())
                 })
-            }}.onSuccess{data=new;finished()}.onFailure{error="保存失败，请检查可用空间后重试"}
+            }}.onSuccess{if(reset)withContext(Dispatchers.IO){runCatching{ReaderTranslationCache.clear(getApplication())}};data=new;finished()}.onFailure{error="保存失败，请检查可用空间后重试"}
             busy=false
         }
     }

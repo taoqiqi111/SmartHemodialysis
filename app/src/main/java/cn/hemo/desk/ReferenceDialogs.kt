@@ -110,6 +110,8 @@ fun PaperReaderDialog(
     var transJob by remember{mutableStateOf<Job?>(null)}
     var transStatus by remember{mutableStateOf("")}
     var enhancedReader by remember(paper.pmcid){mutableStateOf(true)}
+    var immersive by remember(paper.pmcid){mutableStateOf(false)}
+    LaunchedEffect(doc){ReaderTranslationCache.read(ctx,paperTranslationBlocks(doc))?.let{if(transJob==null)translatedDoc=rebuildPaperTranslation(doc,it)}}
 
     var snippetText by remember{mutableStateOf<String?>(null)}
     var snippetTitle by remember{mutableStateOf("")}
@@ -133,7 +135,7 @@ fun PaperReaderDialog(
         transStatus="正在调用 Google 翻译…"
         transJob=scope.launch{
             try{
-                val zh=translateFullText(doc){msg->transStatus=msg}
+                val zh=cachedPaperTranslation(ctx,doc){msg->transStatus=msg}
                 translatedDoc=zh
                 displayMode="双语对照"
                 transStatus="翻译完成"
@@ -163,7 +165,7 @@ fun PaperReaderDialog(
         Surface(Modifier.fillMaxSize(),color=Paper){
             // Apply the dialog window's safe insets once, before measuring header, body and footer.
             Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
-                Row(
+                if(!immersive)Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ){
@@ -183,13 +185,13 @@ fun PaperReaderDialog(
                     if(paper.pdfUrl.isNotBlank()) TextButton({openUrl(paper.pdfUrl)},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("PDF")}
                     TextButton({openUrl(paper.link)},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("网页")}
                 }
-                if(transJob!=null){
+                if(!immersive&&transJob!=null){
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Row(Modifier.fillMaxWidth().background(White).padding(horizontal=16.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
                         Label(transStatus,12,Ocean,modifier=Modifier.weight(1f))
                         TextButton({transJob?.cancel()},contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("取消")}
                     }
-                }else if(translatedDoc!=null || transStatus.isNotBlank()){
+                }else if(!immersive&&(translatedDoc!=null || transStatus.isNotBlank())){
                     Row(
                         Modifier.fillMaxWidth().background(White).padding(horizontal=12.dp,vertical=4.dp),
                         verticalAlignment=Alignment.CenterVertically,
@@ -250,14 +252,14 @@ fun PaperReaderDialog(
                         Label("来源：Europe PMC（${paper.pmcid}）· 长按选中关键句子可直接点「加入知识库」",12,Muted)
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+                if(!immersive)Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
                     TextButton({enhancedReader=!enhancedReader}){Text(if(enhancedReader)"切换旧版文字摘录" else "打开自适应阅读器")}
                     if(enhancedReader)Label("长按复制后可剪贴板入库",12,Muted)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
                     if(enhancedReader){
                         val meta=listOf(paper.authors,paper.journal,paper.date).filter{it.isNotBlank()}.joinToString(" · ")
-                        ReaderPanel(paperReaderFragment(doc,translatedDoc,displayMode,meta),"paper:"+paper.pmcid+":"+displayMode,Modifier.fillMaxSize(),paper.pmcid)
+                        ReaderPanel(paperReaderFragment(doc,translatedDoc,displayMode,meta),"paper:"+paper.pmcid+":"+displayMode,Modifier.fillMaxSize(),paper.pmcid,onImmersiveChange={immersive=it})
                     }else if(toolbar!=null){
                         CompositionLocalProvider(LocalTextToolbar provides toolbar){
                             SelectionContainer(Modifier.fillMaxSize(),content=bodyContent)
@@ -266,7 +268,7 @@ fun PaperReaderDialog(
                         SelectionContainer(Modifier.fillMaxSize(),content=bodyContent)
                     }
                 }
-                if(onCollect!=null){
+                if(onCollect!=null&&!immersive){
                     HorizontalDivider(color=Edge)
                     Row(
                         Modifier.fillMaxWidth().background(White).padding(horizontal=12.dp,vertical=8.dp),
@@ -331,7 +333,7 @@ fun PaperReaderDialog(
                                 snippetBusy=true
                                 scope.launch{
                                     try{
-                                        snippetZh=googleLabelTranslation(snippetText!!.take(2000),true){}
+                                        snippetZh=cachedLabelTranslation(ctx,snippetText!!.take(2000),true){}
                                     }catch(e:CancellationException){throw e}
                                     catch(e:Exception){Toast.makeText(ctx,explain(e),Toast.LENGTH_SHORT).show()}
                                     finally{snippetBusy=false}

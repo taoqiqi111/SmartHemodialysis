@@ -36,6 +36,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var accessLitQuery by remember{mutableStateOf<String?>(null)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
+        if(r.articleArchive!=null){warning="已生成公众号归档，请先保存或返回新建资料，避免混合不同来源";return}
         if(uris.size>6){notice="每次最多选择 6 张图片";return}
         worker=scope.launch{
             notice=""
@@ -223,6 +224,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var pendingRecheckOut by remember{mutableStateOf<Pair<Record,Map<String,ByteArray>>?>(null)}
     var pendingRechecks by remember{mutableStateOf<List<RecheckSuggestion>>(emptyList())}
     var wechatUrl by remember{mutableStateOf("")}
+    var archiveDraft by remember{mutableStateOf<ArchiveDraft?>(null)}
     var showLabGuide by remember{mutableStateOf(false)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
@@ -267,6 +269,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
     val documentPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null){
+            if(r.articleArchive!=null){warning="已生成公众号归档，请另建资料导入文件";return@rememberLauncherForActivityResult}
             worker=scope.launch{
                 progress="正在本机提取文档"
                 warning=""
@@ -293,21 +296,18 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             warning=""
             try{
                 progress="正在读取公众号文章…"
-                val art=fetchWeChatArticle(wechatUrl)
-                if(art.images.isNotEmpty()) pages=art.images
-                r=r.copy(
-                    title=art.title.take(80),
-                    group="公众号",
-                    source=wechatUrl.trim(),
-                    tags=listOf("公众号",art.account).filter{it.isNotBlank()}.joinToString(" · "),
-                    notes=art.text.take(400000),
-                    richHtml=art.rawHtml.take(250000),
-                    documentInfo=r.documentInfo.copy(format="公众号原排版",completeness="已保留排版与图文")
-                )
-                warning="已保留原排版${if(art.images.isNotEmpty())"并缓存 ${art.images.size} 张配图" else ""}"
+                val draft=fetchWechatArchive(wechatUrl){msg->scope.launch{progress=msg}}
+                val a=draft.archive
+                archiveDraft=draft
+                pages=emptyList()
+                r=r.copy(title=a.title.take(120),group="公众号",source=a.source,
+                    tags=listOf("公众号",a.account,a.author).filter{it.isNotBlank()}.joinToString(" · "),
+                    notes=draft.text.take(400000),richHtml="",photo="",articleArchive=a,
+                    documentInfo=r.documentInfo.copy(format="公众号HTML + PDF归档",completeness=if(a.complete())"可访问静态图文归档 · 待人工核验" else "部分归档 · 待核验"))
+                warning="PDF已生成，图片 "+a.images.size+"/"+a.expectedImages+"；"+if(a.complete())"核对后保存原件与PDF" else "存在缺失资源，核对后可保存部分归档"
                 confirm=false
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){warning=explain(e)}
+            catch(e:Exception){warning="归档失败，未写入知识库："+(e.message?.take(160)?:"请检查网络或文件大小")}
             finally{progress=""}
         }
     }
@@ -333,7 +333,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 CardArea{
                     Label("读取微信公众号文章",14,Ocean,true)
                     Field("粘贴 mp.weixin.qq.com 链接",wechatUrl){wechatUrl=it.trim()}
-                    OutlinedButton({fetchWechat()}){Text("自动提取文字与图片")}
+                    OutlinedButton({fetchWechat()}){Text("完整图文归档并生成PDF")}
                 }
             }
         }else {
@@ -510,7 +510,13 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         )
     }
     if(showLabGuide) TextbookLabDialog(onDismiss={showLabGuide=false})
+    r.articleArchive?.let{a->
+        Label("归档图片 "+a.images.size+"/"+a.expectedImages+" · PDF "+a.pdf.length/1024+" KB",14,Ocean,true)
+        a.limitations.forEach{Label(it,12,Peach)}
+        if(a.missing.isNotEmpty())Label("缺失图片 "+a.missing.size+" 张；PDF含缺失提示",13,Peach)
+    }
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
+        if(progress.isNotBlank()){warning="请等待当前导入完成或取消";return@ButtonBar}
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{
             if(lab){
@@ -520,7 +526,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
             val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
-            val pics=pages.associate{it.id to it.bytes}
+            val pics=pages.associate{it.id to it.bytes}+archiveDraft?.files.orEmpty()
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
                 require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}
                 val suggested=suggestRechecksForMed(out.title)

@@ -194,6 +194,9 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                             Label("本机数据",17,bold=true)
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
                             Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步或自动备份。",14,Muted)
+                            Item("清除本机翻译缓存","只清除机器译文缓存，不删除原文或PDF",Icons.Outlined.DeleteOutline){
+                                ReaderTranslationCache.clear(ctx);notify("已清除翻译缓存")
+                            }
                             Item("加密备份与恢复","密码保护 · 不包含API密钥",Icons.Outlined.FolderOpen){push("加密备份")}
                             Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
                         }
