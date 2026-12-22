@@ -162,7 +162,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         }
         if(r.kind=="用药"){
             Label(medicationSummary(r),16)
-        }else if(r.notes.isNotBlank()||r.richHtml.isNotBlank()){
+        }else if(r.notes.isNotBlank()||r.richHtml.isNotBlank()||r.articleArchive!=null){
             if(r.articleArchive!=null){ArchivedArticleActions(vm,r)}
             else if(r.kind=="资料"&&r.owner.isBlank()){
                 OutlinedButton({fullRich=true},modifier=Modifier.fillMaxWidth()){Text("打开统一医学阅读器")}

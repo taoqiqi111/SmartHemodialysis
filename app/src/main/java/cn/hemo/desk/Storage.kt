@@ -73,7 +73,7 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                     images.forEach{(id,bytes)->put(id,bytes)}
                     put("state",Json.encodeToString(new).toByteArray())
                 })
-            }}.onSuccess{if(reset)withContext(Dispatchers.IO){runCatching{ReaderTranslationCache.clear(getApplication())}};data=new;finished()}.onFailure{error="保存失败，请检查可用空间后重试"}
+            }}.onSuccess{if(reset){val cleared=withContext(Dispatchers.IO){runCatching{ReaderTranslationCache.clear(getApplication())}};if(cleared.isFailure)error="档案已清空，但翻译缓存清除失败，请在设置重试"};data=new;finished()}.onFailure{error="保存失败，请检查可用空间后重试"}
             busy=false
         }
     }

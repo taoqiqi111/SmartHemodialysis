@@ -296,7 +296,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             warning=""
             try{
                 progress="正在读取公众号文章…"
-                val draft=fetchWechatArchive(wechatUrl){msg->scope.launch{progress=msg}}
+                val draft=fetchWechatArchive(wechatUrl){msg->withContext(Dispatchers.Main){progress=msg}}
                 val a=draft.archive
                 archiveDraft=draft
                 pages=emptyList()

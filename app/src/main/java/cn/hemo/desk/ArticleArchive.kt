@@ -34,7 +34,7 @@ fun archiveBlob(b:ByteArray,out:MutableMap<String,ByteArray>):ArchiveBlob{
     return ArchiveBlob(ids,b.size,archiveHash(b))
 }
 fun validateArchive(a:ArticleArchive){
-    require(a.source.startsWith("https://mp.weixin.qq.com/")&&a.expectedImages in 0..2000&&a.images.size<=a.expectedImages&&a.images.size<=120){"公众号归档索引无效"}
+    require(runCatching{URI(a.source).let{it.scheme=="https"&&it.host=="mp.weixin.qq.com"&&it.rawUserInfo==null&&(it.port==-1||it.port==443)&&it.rawFragment==null}}.getOrDefault(false)&&a.expectedImages in 0..2000&&a.images.size<=a.expectedImages&&a.images.size<=120){"公众号归档索引无效"}
     require(a.images.keys.all{allowedReaderImage(it)==it})
     val blobs=a.blobs();val ids=blobs.flatMap{it.chunks}
     require(ids.distinct().size==ids.size&&blobs.sumOf{it.length.toLong()}<=36L*1024*1024)
@@ -65,7 +65,7 @@ fun parseWechatArchiveSource(html:String):WechatSource{
     val published=d.selectFirst("#publish_time")?.text().orEmpty()
     val limitations=mutableListOf<String>()
     if(root.select("video,audio,iframe,mpvideo,mpvoice,mp-common-profile,svg,canvas,math").isNotEmpty())limitations+="含视频、音频、动态组件或矢量公式，仅保留静态图文及网页快照"
-    if(root.select("[style*=background-image],[style*=url(]").isNotEmpty())limitations+="存在背景图片或外部样式资源，未承诺还原"
+    if(root.select("[style]").any{e->e.attr("style").lowercase(java.util.Locale.ROOT).let{it.contains("background-image")||it.contains("url(")}})limitations+="存在背景图片或外部样式资源，未承诺还原"
     var unsupported=0
     val urls=linkedSetOf<String>()
     root.select("img").forEach{e->
@@ -186,7 +186,7 @@ private suspend fun archivePdf(fragment:String,images:Map<String,ByteArray>,sour
         return ByteArrayOutputStream().use{out->doc.writeTo(out);out.toByteArray().also{require(it.size in 1..24*1024*1024){"PDF 超过24MB"}}}
     }finally{finish();doc.close()}
 }
-suspend fun fetchWechatArchive(rawUrl:String,progress:(String)->Unit):ArchiveDraft=withContext(Dispatchers.IO){
+suspend fun fetchWechatArchive(rawUrl:String,progress:suspend (String)->Unit):ArchiveDraft=withContext(Dispatchers.IO){
     val uri=URI(rawUrl.trim())
     require(uri.scheme=="https"&&uri.host=="mp.weixin.qq.com"&&uri.rawUserInfo==null&&(uri.port==-1||uri.port==443)&&uri.rawFragment==null){"请输入 HTTPS 公众号文章链接"}
     val url=uri.toASCIIString()

@@ -25,7 +25,7 @@ object ReaderTranslationCache{
             init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setKeySize(256).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());generateKey()
         }
     }
-    @Synchronized fun clear(c:Context){dir(c).deleteRecursively()}
+    @Synchronized fun clear(c:Context){require(dir(c).deleteRecursively()){"无法清除全部译文缓存"}}
     @Synchronized private fun get(c:Context,id:String,blocks:List<String>):List<String>?{
         return runCatching{
             val file=AtomicFile(File(dir(c),id))
