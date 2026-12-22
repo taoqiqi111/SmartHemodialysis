@@ -300,9 +300,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     source=wechatUrl.trim(),
                     tags=listOf("公众号",art.account).filter{it.isNotBlank()}.joinToString(" · "),
                     notes=art.text.take(400000),
-                    documentInfo=r.documentInfo.copy(format="公众号网页",completeness="已提取图文")
+                    richHtml=art.rawHtml.take(250000),
+                    documentInfo=r.documentInfo.copy(format="公众号原排版",completeness="已保留排版与图文")
                 )
-                warning="已提取文字${if(art.images.isNotEmpty())"及 ${art.images.size} 张图片" else ""}"
+                warning="已保留原排版${if(art.images.isNotEmpty())"并缓存 ${art.images.size} 张配图" else ""}"
                 confirm=false
             }catch(e:CancellationException){throw e}
             catch(e:Exception){warning=explain(e)}
@@ -507,7 +508,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
         )
     }
-    if(showLabGuide) TextbookLabDialog(onDismiss={showLabGuide=false})
+    if(showLabGuide) LabGuideDialog(onDismiss={showLabGuide=false})
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{

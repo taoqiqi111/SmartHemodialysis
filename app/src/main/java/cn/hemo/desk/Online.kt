@@ -479,7 +479,8 @@ data class WeChatArticle(
     val account:String,
     val text:String,
     val imageUrls:List<String>,
-    val images:List<Page> = emptyList()
+    val images:List<Page> = emptyList(),
+    val rawHtml:String=""
 )
 
 private fun unescapeHtmlEntities(s:String):String=s
@@ -489,6 +490,37 @@ private fun unescapeHtmlEntities(s:String):String=s
     .replace("&quot;","\"")
     .replace("&#39;","'")
     .replace("&amp;","&")
+
+private fun sanitizeWeChatHtml(rawContent:String,title:String,account:String):String{
+    val safeBody=rawContent
+        .replace(Regex("(?is)<script[^>]*>.*?</script>"),"")
+        .replace(Regex("(?is)<iframe[^>]*>.*?</iframe>"),"")
+        .replace(Regex("""(?i)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"""),"")
+        .replace(Regex("""(?i)\s+data-src\s*=\s*["'](//[^"']+)["']""")){m->""" src="https:${m.groupValues[1]}""""}
+        .replace(Regex("""(?i)\s+data-src\s*=\s*["'](https?://[^"']+)["']""")){m->""" src="${m.groupValues[1]}""""}
+        .replace(Regex("""(?i)\s+src\s*=\s*["'](//[^"']+)["']""")){m->""" src="https:${m.groupValues[1]}""""}
+        .replace(Regex("""(?i)<div\s+id=["']js_tags_preview_toast["'][^>]*>.*?</div>"""),"")
+        .trim()
+    val safeTitle=title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+    val safeAccount=account.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+    return """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<style>
+  html,body{margin:0;padding:0;background:#fff;color:#222;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%;}
+  .wx-wrap{padding:14px 16px 28px;overflow-wrap:break-word;word-wrap:break-word;}
+  .wx-head{margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #eef2f5;}
+  .wx-title{font-size:21px;line-height:1.4;font-weight:700;color:#183449;margin:0 0 6px;}
+  .wx-meta{font-size:13px;color:#587084;}
+  #js_content{visibility:visible !important;opacity:1 !important;overflow:visible !important;max-width:100% !important;}
+  #js_content img{max-width:100% !important;height:auto !important;display:block;margin:10px auto;}
+  #js_content section,#js_content p{max-width:100% !important;box-sizing:border-box;}
+  #js_content table{max-width:100% !important;display:block;overflow-x:auto;border-collapse:collapse;}
+</style></head><body><div class="wx-wrap">
+<div class="wx-head"><h1 class="wx-title">$safeTitle</h1>${if(safeAccount.isNotBlank())"<div class=\"wx-meta\">公众号 · $safeAccount</div>" else ""}</div>
+<div id="js_content">$safeBody</div>
+</div></body></html>"""
+}
 
 fun parseWeChatHtml(html:String):WeChatArticle{
     if(html.contains("wappoc_appmsgcaptcha")||html.contains("secitptpage/verify")||html.contains("环境异常，请完成验证")){
@@ -508,8 +540,8 @@ fun parseWeChatHtml(html:String):WeChatArticle{
     val rawContent=if(startIdx>=0){
         val after=html.substring(startIdx)
         val bodyStart=after.indexOf('>').let{if(it>=0) after.substring(it+1) else after}
-        val endMarkers=listOf("id=\"js_pc_qr_code\"","id=\"js_tags\"","id=\"content_bottom_area\"","<script")
-        val endIdx=endMarkers.map{bodyStart.indexOf(it)}.filter{it>0}.minOrNull()?:minOf(bodyStart.length,120000)
+        val endMarkers=listOf("id=\"js_pc_qr_code\"","id=\"js_tags\"","id=\"content_bottom_area\"","id=\"js_tags_preview_toast\"","<script")
+        val endIdx=endMarkers.map{bodyStart.indexOf(it)}.filter{it>0}.minOrNull()?:minOf(bodyStart.length,200000)
         bodyStart.substring(0,endIdx)
     }else html
     val imgUrls=Regex("""(?:data-src|src)=["'](https?://mmbiz\.qpic\.cn/[^"']+|//mmbiz\.qpic\.cn/[^"']+)["']""",RegexOption.IGNORE_CASE)
@@ -527,7 +559,9 @@ fun parseWeChatHtml(html:String):WeChatArticle{
         .let(::unescapeHtmlEntities)
         .lines().map{it.replace(Regex("\\s+")," ").trim()}.filter{it.length>1}.joinToString("\n")
     if(text.isBlank() && imgUrls.isEmpty()) throw OnlineError("未从该链接提取到正文，可能需登录或已删稿，请改用截图识别")
-    return WeChatArticle(title.ifBlank{"微信公众号文章"},account,text,imgUrls)
+    val finalTitle=title.ifBlank{"微信公众号文章"}
+    val rich=sanitizeWeChatHtml(rawContent,finalTitle,account)
+    return WeChatArticle(finalTitle,account,text,imgUrls,rawHtml=rich)
 }
 
 suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatchers.IO){
@@ -537,7 +571,7 @@ suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatch
     val c=URI(url).toURL().openConnection() as HttpURLConnection
     val html=try{
         c.connectTimeout=15000
-        c.readTimeout=30000
+        c.readTimeout=35000
         c.instanceFollowRedirects=true
         c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
         c.setRequestProperty("Accept","text/html,application/xhtml+xml")
@@ -551,7 +585,7 @@ suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatch
                 ensureActive()
                 val n=input.read(buf)
                 if(n<0) break
-                if(bytes.size()+n>3_000_000) break
+                if(bytes.size()+n>8_000_000) break
                 bytes.write(buf,0,n)
             }
         }
@@ -793,50 +827,4 @@ suspend fun rxComposition(product:RxProduct):DrugComposition{
     val c=DrugComposition(name,ingredients,"https://rxnav.nlm.nih.gov/REST/rxcui/"+product.id+"/related.json?tty=IN","RxNorm "+today(),"RxCUI "+product.id)
     require(validComposition(c)){"未得到可核验的有效成分列表"}
     return c
-}
-
-data class DailyLabelHit(val setId:String,val title:String,val version:String,val published:String){
-    val webpage get()="https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid="+setId
-    val pdf get()="https://dailymed.nlm.nih.gov/dailymed/downloadpdffile.cfm?setId="+setId
-}
-data class DailyLabelPage(val hits:List<DailyLabelHit>,val page:Int,val totalPages:Int)
-private val splId=Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-fun parseDailyLabelPage(root:JsonObject):DailyLabelPage{
-    val meta=root["metadata"] as? JsonObject?:error("DailyMed 分页信息缺失")
-    val page=meta.str("current_page").toIntOrNull()?:error("DailyMed 页码异常")
-    val total=meta.str("total_pages").toIntOrNull()?:error("DailyMed 总页数异常")
-    val hits=(root["data"] as? JsonArray?:error("DailyMed 数据缺失")).mapNotNull{item->
-        val o=item as? JsonObject?:return@mapNotNull null
-        val id=o.str("setid");val title=o.str("title");val version=o.str("spl_version")
-        if(!splId.matches(id)||title.isBlank()||!version.matches(Regex("[0-9]+")))null
-        else DailyLabelHit(id,title,version,o.str("published_date"))
-    }
-    return DailyLabelPage(hits.distinctBy{it.setId},page,total)
-}
-fun dailyLabelSearchUrl(drug:String,manufacturer:String,page:Int):String{
-    require(page in 1..1000)
-    val q=publicName(drug)
-    val m=manufacturer.trim()
-    require(m.isBlank()||m.length<=120&&m.matches(Regex("[A-Za-z0-9 .,&()'/-]+"))){"厂家筛选请输入英文名称"}
-    return "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?pagesize=10&page="+page+
-        "&drug_name="+URLEncoder.encode(q,"UTF-8")+
-        if(m.isBlank())"" else "&manufacturer="+URLEncoder.encode(m,"UTF-8")
-}
-suspend fun searchDailyLabels(drug:String,manufacturer:String,page:Int):DailyLabelPage{
-    return parseDailyLabelPage(http(dailyLabelSearchUrl(drug,manufacturer,page)))
-}
-fun selectSameLabel(hit:DailyLabelHit,labels:List<PublicDrugLabel>):PublicDrugLabel?=
-    labels.filter{it.setId.equals(hit.setId,true)&&it.version==hit.version&&it.sections.isNotEmpty()}.singleOrNull()
-suspend fun readSameDailyLabel(hit:DailyLabelHit):PublicDrugLabel{
-    require(splId.matches(hit.setId)&&hit.version.matches(Regex("[0-9]+")))
-    val term="set_id:\""+hit.setId+"\" AND version:\""+hit.version+"\""
-    val url="https://api.fda.gov/drug/label.json?search="+URLEncoder.encode(term,"UTF-8")+"&limit=10"
-    val labels=try{parsePublicDrugLabels(Json.parseToJsonElement(httpText(url,maxBytes=12_000_000)).jsonObject)}
-        catch(e:OnlineError){if(e.message?.startsWith("HTTP 404")==true)emptyList() else throw e}
-    return selectSameLabel(hit,labels)?:throw OnlineError("openFDA 暂无唯一同版本正文，请打开 DailyMed 原网页或 PDF 核对；不会用其他厂家的标签替代。")
-}
-fun publicManufacturerSearchUrl(drug:String,manufacturer:String,approval:String):String{
-    val fields=listOf(drug,manufacturer,approval).map{it.trim()}.filter{it.isNotEmpty()}
-    require(drug.isNotBlank()&&fields.all{it.length<=120&&!it.contains('\n')&&!it.contains('\r')}){"请输入公开药品名称、厂家或批准文号"}
-    return "https://www.google.com/search?q="+URLEncoder.encode(fields.joinToString(" ")+" 药品 说明书 厂家 官网 PDF","UTF-8")
 }

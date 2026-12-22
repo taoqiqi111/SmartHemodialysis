@@ -3,6 +3,7 @@ package cn.hemo.desk
 import android.content.Context
 import android.print.*
 import android.text.TextUtils.htmlEncode
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.*
@@ -15,6 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 @Composable fun Details(p:Patient,all:List<Record>,add:(String)->Unit,open:(Record)->Unit){
     var tab by remember{mutableStateOf("化验")}
@@ -140,6 +144,8 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
     web.loadDataWithBaseURL(null,html,"text/html","utf-8",null)
 }
 @Composable fun RecordDetail(vm:DeskModel,r:Record,edit:()->Unit,save:(Record)->Unit){
+    var viewMode by remember(r.id){mutableStateOf(if(r.richHtml.isNotBlank())"原排版" else "纯文本")}
+    var fullRich by remember(r.id){mutableStateOf(false)}
     CardArea{
         Pill(r.group.ifBlank{r.kind})
         Label(r.title,21,bold=true)
@@ -154,7 +160,41 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
         }
-        if(r.kind=="用药")Label(medicationSummary(r),16) else if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
+        if(r.kind=="用药"){
+            Label(medicationSummary(r),16)
+        }else if(r.richHtml.isNotBlank()){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                Choices(listOf("原排版","纯文本"),viewMode){viewMode=it}
+                TextButton({fullRich=true}){Text("全屏阅读")}
+            }
+            if(viewMode=="原排版"){
+                AndroidView(
+                    factory={ctx->
+                        WebView(ctx).apply{
+                            settings.javaScriptEnabled=false
+                            settings.domStorageEnabled=false
+                            settings.loadsImagesAutomatically=true
+                            settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.useWideViewPort=true
+                            settings.loadWithOverviewMode=true
+                            tag=r.id
+                            loadDataWithBaseURL("https://mp.weixin.qq.com/",r.richHtml,"text/html","UTF-8",null)
+                        }
+                    },
+                    update={wv->
+                        if(wv.tag!=r.id){
+                            wv.tag=r.id
+                            wv.loadDataWithBaseURL("https://mp.weixin.qq.com/",r.richHtml,"text/html","UTF-8",null)
+                        }
+                    },
+                    modifier=Modifier.fillMaxWidth().height(540.dp)
+                )
+            }else if(r.notes.isNotBlank()){
+                androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
+            }
+        }else if(r.notes.isNotBlank()){
+            androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
+        }
         if(r.kind=="资料"){
             Label(r.source,13,Muted)
             val info=r.documentInfo
@@ -172,7 +212,34 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             }
         } else Selection(r.source)
     }
-    if(r.photo.isNotBlank()) r.photo.split(",").forEach{id->
+    if(fullRich && r.richHtml.isNotBlank()){
+        Dialog(onDismissRequest={fullRich=false},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
+            Surface(Modifier.fillMaxSize(),color=White){
+                Column(Modifier.fillMaxSize()){
+                    Row(Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                        IconButton({fullRich=false}){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
+                        Label(r.title,15,Ink,true,Modifier.weight(1f),lines=1)
+                    }
+                    HorizontalDivider(color=Edge)
+                    AndroidView(
+                        factory={ctx->
+                            WebView(ctx).apply{
+                                settings.javaScriptEnabled=false
+                                settings.domStorageEnabled=false
+                                settings.loadsImagesAutomatically=true
+                                settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.useWideViewPort=true
+                                settings.loadWithOverviewMode=true
+                                loadDataWithBaseURL("https://mp.weixin.qq.com/",r.richHtml,"text/html","UTF-8",null)
+                            }
+                        },
+                        modifier=Modifier.weight(1f).fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+    if(r.photo.isNotBlank() && (r.richHtml.isBlank() || viewMode=="纯文本")) r.photo.split(",").forEach{id->
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}
         bytes?.let{Picture(it)}
     }
