@@ -185,6 +185,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
 @Composable fun RecordForm(
     kind:String,owner:String,existing:Record?,mode:String,sharedText:String,sharedUri:Uri?,
     patientRecords:List<Record> = emptyList(),
+    selectedPatient:Patient?=null,
+    allPatients:List<Patient> = emptyList(),
     collect:((Record)->Unit)?=null,
     submit:(Record,Map<String,ByteArray>,List<Record>)->Unit
 ){
@@ -195,7 +197,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=if(lab)"化验报告" else "",
         group=when(kind){"化验"->"未标明";"用药"->medGroups.first();"资料"->bookGroups.first();else->""},
         notes=sharedText.takeIf{doc}.orEmpty()))}
-    var input by remember{mutableStateOf(r.rows.joinToString("\n"){it.key+" "+it.value+" "+it.unit})}
+    var input by remember{mutableStateOf(r.rows.joinToString("\n",transform=::labLine))}
     var pages by remember{mutableStateOf(emptyList<Page>())}
     var progress by remember{mutableStateOf("")}
     var warning by remember{mutableStateOf("")}
@@ -220,7 +222,11 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 val raw=combinePages(pages.map{it.raw})
                 warning=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
                 if(lab){
-                    input=suggestions(raw)
+                    val parsed=labDraft(raw)
+                    input=parsed.rows.joinToString("\n",transform=::labLine)
+                    r=r.copy(labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
+                    warning+=" 已提取 "+parsed.rows.size+" 项，另有 "+parsed.unmatched+" 行未作为数值入表；请核对原图。"
+                    if(parsed.metadata.sampleDate.isBlank())warning+=" 未确认采样日期，请手动核对。"
                     if(input.isBlank())warning+=" 未提取到完整行，请对照图片补录数值和单位。"
                 }else{
                     r=r.copy(notes=raw,title=r.title.ifBlank{raw.lineSequence().firstOrNull().orEmpty().take(50)})
@@ -270,13 +276,31 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         }
     }
     CardArea{
-        DateField(when(kind){"化验"->"采样日期";"复查"->"计划日期";"资料"->"收藏日期";else->"记录日期"},r.date){r=r.copy(date=it)}
+        DateField(when(kind){"化验"->"采样日期";"复查"->"计划日期";"资料"->"收藏日期";else->"记录日期"},r.date){r=r.copy(date=it);confirm=false}
         Field(when(kind){"用药"->"药名与规格";"复查"->"复查项目";"症状"->"症状";else->"标题"},r.title){r=r.copy(title=it)}
         when(kind){
             "化验"->{
-                Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it)}
-                Label("每行一项，项目名内不留空格，例如 Hb 100 g/L。不同单位分开对比。",13,Muted)
-                Field("项目 数值 单位",input,true){input=it;confirm=false}
+                Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it);confirm=false}
+                Label("每行一项：项目 数值 单位 | 参考范围 | 异常标记。例 Hb 100 g/L | 115–150 | ↓",13,Muted)
+                Field("项目 数值 单位（附加字段可省略）",input,true){input=it;confirm=false}
+                Label("化验单来源核对",15,Ink,true)
+                Field("报告姓名（识别结果）",r.labMetadata.reportedName){r=r.copy(labMetadata=r.labMetadata.copy(reportedName=it));confirm=false}
+                Field("报告患者 ID（不是样本编号）",r.labMetadata.reportedId){r=r.copy(labMetadata=r.labMetadata.copy(reportedId=it));confirm=false}
+                Field("原报告采样日期",r.labMetadata.sampleDate){r=r.copy(labMetadata=r.labMetadata.copy(sampleDate=it));confirm=false}
+                Field("采样时刻",r.labMetadata.sampleTime){r=r.copy(labMetadata=r.labMetadata.copy(sampleTime=it));confirm=false}
+                Field("检验机构",r.labMetadata.institution){r=r.copy(labMetadata=r.labMetadata.copy(institution=it));confirm=false}
+                Field("标本类型",r.labMetadata.specimen){r=r.copy(labMetadata=r.labMetadata.copy(specimen=it));confirm=false}
+                Field("检测方法",r.labMetadata.method){r=r.copy(labMetadata=r.labMetadata.copy(method=it));confirm=false}
+                val identity=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
+                Label("当前档案："+(selectedPatient?.name?:"未选")+" · "+(selectedPatient?.code?:""),13,Ocean)
+                Label(when(identity){
+                    IdentityCheck.MATCH->"报告标识与所选档案初步一致，仍需人工确认。"
+                    IdentityCheck.MISSING->"报告身份信息缺失，请核对原图；不自动匹配。"
+                    IdentityCheck.CONFLICT->"报告标识与所选患者冲突，禁止保存。请返回选择正确档案。"
+                    IdentityCheck.AMBIGUOUS->"同名患者，不能自动匹配。请核对患者编号。"
+                    IdentityCheck.EXTERNAL_ID_UNLINKED->"报告 ID 尚未与本机编号关联，请人工核对；不会自动合并。"
+                },13,if(identity==IdentityCheck.CONFLICT||identity==IdentityCheck.AMBIGUOUS)Peach else Muted)
+                if(r.labMetadata.sampleDate.isNotBlank()&&r.labMetadata.sampleDate!=r.date)Label("采样日期与归档日期不同，请核对。",13,Peach)
             }
             "资料"->{
                 Choices(bookGroups,r.group){r=r.copy(group=it)}
@@ -404,7 +428,12 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{
-            val out=r.copy(rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
+            if(lab){
+                val idCheck=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
+                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确，请核对档案"}
+                require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
+            }
+            val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date)){
@@ -427,4 +456,3 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         if(show)androidx.compose.foundation.text.selection.SelectionContainer{Label(raw,14)}
     }
 }
-

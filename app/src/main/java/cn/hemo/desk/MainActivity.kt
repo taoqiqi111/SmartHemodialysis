@@ -120,6 +120,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     })
                     in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
                         patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
+                        selectedPatient=p,allPatients=d.people,
                         collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}
                     ){r,pics,extras->
                         runCatching{
@@ -192,4 +193,3 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
     }
     if(vm.busy)androidx.compose.ui.window.Dialog(onDismissRequest={}){CircularProgressIndicator()}
 }
-

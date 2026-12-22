@@ -144,7 +144,15 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         Label(r.title,21,bold=true)
         Label(r.date,14,Muted)
         if(r.tags.isNotEmpty())Label(r.tags,14,Teal)
-        r.rows.forEach{v->Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit,15,Ocean,true)}}
+        if(r.kind=="化验"){
+            val meta=r.labMetadata
+            Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
+            Label(if(meta.verified)"已人工核对（演示）" else "旧记录或未核验来源",12,Muted)
+        }
+        r.rows.forEach{v->
+            Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
+            if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
+        }
         if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
         if(r.kind=="资料")Label(r.source,13,Muted) else Selection(r.source)
     }
@@ -155,4 +163,3 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
     if(r.kind=="复查"||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
     OutlinedButton(edit,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("编辑记录")}
 }
-

@@ -16,11 +16,12 @@ fun today() = LocalDate.now().toString()
     val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
     val anticoagulant:String="",val dryKg:String=""
 )
-@Serializable data class ResultRow(val key:String,val value:String,val unit:String)
+@Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
+@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false)
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
-    val photo:String="",val done:Boolean=false,val source:String="",val tags:String=""
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata()
 )
 @Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动") {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
@@ -45,19 +46,21 @@ fun today() = LocalDate.now().toString()
         return copy(records=listOf(r)+records.filterNot{it.id==r.id})
     }
 }
+fun labLine(row:ResultRow):String {
+    val core=row.key+" "+row.value+" "+row.unit
+    return if(row.reference.isBlank()&&row.flag.isBlank())core else core+" | "+row.reference+" | "+row.flag
+}
 fun parseLabs(text:String):List<ResultRow> = text.lines().filter{it.isNotBlank()}.mapIndexed { index, line ->
-    val pieces=line.trim().split(Regex("[,，|\\s]+"),limit=3)
-    require(pieces.size==3 && pieces[2].isNotBlank() && pieces[1].matches(Regex("[<>≤≥]?[+-]?[0-9]+(\\.[0-9]+)?"))){"第 ${index+1} 行请按「项目 数值 单位」填写"}
-    ResultRow(pieces[0],pieces[1],pieces[2])
+    val cells=line.split("|")
+    require(cells.size<=3){"第 "+(index+1)+" 行附加字段过多"}
+    val pieces=cells[0].trim().split(Regex("[,，\\s]+"),limit=3)
+    require(pieces.size==3 && pieces[2].isNotBlank() && pieces[1].matches(Regex("[<>≤≥]?[+-]?[0-9]+(\\.[0-9]+)?"))){"第 "+(index+1)+" 行请按「项目 数值 单位」填写"}
+    val reference=cells.getOrNull(1)?.trim().orEmpty()
+    val flag=cells.getOrNull(2)?.trim().orEmpty()
+    require(flag in listOf("","↑","↓","H","L","正常","异常","*")){"第 "+(index+1)+" 行异常标记无法识别，请核对"}
+    ResultRow(pieces[0],pieces[1],pieces[2],reference,flag)
 }
-// Only suggest rows containing an explicit unit. Review the source before saving.
-fun suggestions(raw:String):String {
-    val pattern=Regex("""^\s*(?:[0-9]+[.)、]\s*)?([\p{L}][\p{L}0-9()（）.\-+%]{0,28})\s+([<>≤≥]?[+-]?[0-9]+(?:\.[0-9]+)?)\s*([a-zA-Zμµ×%‰/0-9^·⁹¹²]+)(?:\s.*)?$""")
-    return raw.lines().mapNotNull { line->pattern.matchEntire(line.trim())?.let { m->
-        val (key,value,unit)=m.destructured
-        if(unit.any{it.isLetter() || it=='%'}) "$key $value $unit" else null
-    }}.joinToString("\n")
-}
+fun suggestions(raw:String):String = labDraft(raw).rows.joinToString("\n",transform=::labLine)
 fun excerpts(items:List<Record>,query:String):List<Record>{
     val terms=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
     return items.filter{r->r.kind=="资料" && terms.all{t->listOf(r.title,r.group,r.source,r.notes,r.tags).any{it.contains(t,true)}}}
