@@ -4,10 +4,7 @@ import java.time.LocalDate
 import java.util.Locale
 
 data class LabDraft(val rows:List<ResultRow>,val metadata:LabMetadata,val unmatched:Int)
-private val rowPrefix=Regex("""^\s*(?:\d+[.)、]?\s+)?([\p{L}][\p{L}0-9()（）.\-+%]{0,40})\s+([<>≤≥]?[+-]?\d+(?:\.\d+)?)\s*(↑|↓|H|L)?\s+(.+)$""")
-private val unitPattern=Regex("""^([a-zA-Zμµ×%‰/0-9^·⁹¹²]+)(?:\s+(.*))?$""")
 private val rangePattern=Regex("""^\s*([+-]?\d+(?:\.\d+)?)\s*[-–—~～至]\s*([+-]?\d+(?:\.\d+)?)\s*$""")
-private val rangeWithUnit=Regex("""^\s*([+-]?\d+(?:\.\d+)?)\s*[-–—~～至]\s*([+-]?\d+(?:\.\d+)?)\s+([a-zA-Zμµ×%‰/0-9^·⁹¹²]+)\s*(↑|↓|H|L)?\s*$""")
 private val datePattern=Regex("""(19\d{2}|20\d{2})\s*[-./年]\s*(\d{1,2})\s*[-./月]\s*(\d{1,2})日?""")
 fun referenceBounds(raw:String):Pair<Double,Double>?{
     val m=rangePattern.matchEntire(raw)?:return null
@@ -25,11 +22,14 @@ private fun explicitDate(s:String):String?{
     return runCatching{LocalDate.of(m.groupValues[1].toInt(),m.groupValues[2].toInt(),m.groupValues[3].toInt()).toString()}.getOrNull()
 }
 fun labDraft(raw:String):LabDraft{
-    val lines=raw.lineSequence().map{it.trim()}.filter{it.isNotBlank()}.toList()
+    val lines=raw.lineSequence().map{line->
+        line.trim().replace(Regex("""姓\s*名\s*[:：]"""),"姓名：")
+            .replace(Regex("""\bID\s*号\s*[:：]""",RegexOption.IGNORE_CASE),"ID：")
+    }.filter{it.isNotBlank()}.toList()
     fun field(vararg names:String):String{
         for(line in lines)for(name in names){
             val match=Regex("""(?:^|\s)"""+Regex.escape(name)+"""\s*[:：]\s*(.+)$""").find(line)?:continue
-            return match.groupValues[1].split(Regex("""\s+(?:性别|年龄|ID|编号|样本编号|样本类型|标本类型|病区|报告时间|收样时间|采样时间|采集时间)\s*[:：]""")).first().trim().take(120)
+            return match.groupValues[1].split(Regex("""\s+(?:性别|年龄|ID|编号|样本编号|样本类型|标本类型|病区|病床号|床号|临床诊断|条码号|送检机构|送检医生|报告时间|收样时间|采样时间|采集时间)\s*[:：]""")).first().trim().take(120)
         }
         return ""
     }
@@ -43,24 +43,18 @@ fun labDraft(raw:String):LabDraft{
         specimen=field("标本类型","样本类型","标本"),
         method=field("检测方法","检验方法")
     )
-    val rows=lines.mapNotNull{line->
-        val m=rowPrefix.matchEntire(line)?:return@mapNotNull null
-        val key=m.groupValues[1];val value=m.groupValues[2];val flag=m.groupValues[3];val rest=m.groupValues[4]
-        val refFirst=rangeWithUnit.matchEntire(rest)
-        if(refFirst!=null&&refFirst.groupValues[3].any{it.isLetter()||it=='%'}){
-            return@mapNotNull ResultRow(key,value,refFirst.groupValues[3],
-                refFirst.groupValues[1]+"–"+refFirst.groupValues[2],flag.ifBlank{refFirst.groupValues[4]})
-        }
-        val unitFirst=unitPattern.matchEntire(rest)?:return@mapNotNull null
-        val unit=unitFirst.groupValues[1]
-        if(unit.none{it.isLetter()||it=='%'})return@mapNotNull null
-        val tail=unitFirst.groupValues[2].trim()
-        val ref=tail.removeSuffix("↑").removeSuffix("↓").trim()
-        if(ref.isNotBlank()&&referenceBounds(ref)==null)return@mapNotNull null
-        ResultRow(key,value,unit,ref,flag.ifBlank{tail.lastOrNull()?.takeIf{it=='↑'||it=='↓'}?.toString().orEmpty()})
+    val rows=mutableListOf<ResultRow>()
+    val seen=mutableSetOf<String>()
+    var unmatched=0
+    for(line in lines)for(segment in splitReportRows(line)){
+        val parsed=parseReportRow(segment)
+        if(parsed!=null){
+            if(seen.add(parsed.key))rows+=parsed else unmatched++
+        }else if(reportRowCandidate(segment))unmatched++
     }
-    return LabDraft(rows,meta,lines.size-rows.size)
+    return LabDraft(rows,meta,unmatched)
 }
+
 enum class IdentityCheck { MISSING, MATCH, CONFLICT, AMBIGUOUS, EXTERNAL_ID_UNLINKED }
 fun checkLabIdentity(meta:LabMetadata,selected:Patient?,people:List<Patient>):IdentityCheck{
     if(selected==null)return IdentityCheck.MISSING
