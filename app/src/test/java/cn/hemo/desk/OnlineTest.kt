@@ -54,6 +54,11 @@ class OnlineTest {
         assertTrue(item.toPlainText().contains("Treatment of iron deficiency anemia."))
         assertTrue(item.toPlainText().contains("Hypersensitivity."))
     }
+    @Test fun googleTranslateParse(){
+        val raw="""[[["关于卡博替尼单药治疗","Editorial Comments to Cabozantinib Monotherapy ",null,null,3],["的编者按。","editorial.",null,null,3]],null,"en"]"""
+        assertEquals("关于卡博替尼单药治疗的编者按。",parseGoogleTranslate(raw))
+        assertTrue(runCatching{parseGoogleTranslate("""[[]]""")}.isFailure)
+    }
     @Test fun chatResponse(){
         assertEquals("A",answerText(obj("""{"choices":[{"message":{"content":"A"}}]}"""),protocols[0]))
         assertEquals("B",answerText(obj("""{"candidates":[{"content":{"parts":[{"text":"B"}]}}]}"""),protocols[1]))
