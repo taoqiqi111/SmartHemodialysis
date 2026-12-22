@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
     }
     ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
     ButtonBar("打印临床管理摘要",Icons.Outlined.Print){printClinicalSummary(ctx,p,all)}
-    Choices(kinds+listOf("时间轴"),tab){tab=it}
+    Choices(kinds+listOf("时间轴","长期总结","通路管理","报告中心"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
@@ -82,6 +82,9 @@ import kotlinx.coroutines.launch
         Label("结构化治疗记录 "+sessions.size+" 条；以下为最近10次",13,Muted)
         sessions.take(10).forEach{r->CardArea{Label(r.date,15,Ink,true);SessionMathView(r.treatmentSession!!);TextButton({open(r)}){Text("查看分时记录")}}}
     }
+    if(tab=="长期总结")LongitudinalSummaryCard(p,all)
+    if(tab=="通路管理")AccessManagementCard(all,open){add("通路")}
+    if(tab=="报告中心")ClinicalReportCenter(p,all)
     if(tab=="通路")list.groupBy{it.accessEvent?.accessId?: "旧记录"}.forEach{(id,events)->Label("通路 "+id+" · "+events.size+" 次事件",13,Ocean)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
@@ -135,7 +138,7 @@ import kotlinx.coroutines.launch
             Item(r.title, listOf(r.date,r.kind,r.group,if(r.done)if(r.kind=="用药")"已停用" else "已完成" else "").filter{it.isNotBlank()}.joinToString(" · "),Icons.Outlined.Description){open(r)}
         }}
         if(list.size>visibleCount)OutlinedButton({visibleCount+=40}){Text("加载更多（已显示 "+visibleCount+" / "+list.size+"）")}
-    }else if(tab!="化验")Empty("暂无记录")
+    }else if(tab !in listOf("化验","长期总结","通路管理","报告中心"))Empty("暂无记录")
 }
 fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:String="分类版"){
     val html=buildString {

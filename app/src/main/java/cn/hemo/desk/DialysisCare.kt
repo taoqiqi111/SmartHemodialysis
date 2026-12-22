@@ -21,7 +21,10 @@ import java.time.LocalTime
 @Serializable data class AccessEvent(
     val accessId:String="",val type:String="",val side:String="",val site:String="",val event:String="",
     val thrill:String="",val bruit:String="",val skin:String="",val puncture:String="",val arterialPressure:String="",
-    val venousPressure:String="",val ultrasound:String="",val intervention:String="",val outcome:String="",val nextReview:String=""
+    val venousPressure:String="",val ultrasound:String="",val intervention:String="",val outcome:String="",val nextReview:String="",
+    val accessStatus:String="",val establishedDate:String="",val lastCannulationDate:String="",val flowMlMin:String="",
+    val stenosisPercent:String="",val recirculationPercent:String="",val infectionAssessment:String="",
+    val reviewer:String="",val reviewedAt:String=""
 )
 @Serializable data class FollowupLink(
     val baselineId:String="",val resultId:String="",val reviewedOn:String="",val outcome:String="",val rescheduleReason:String=""
@@ -114,7 +117,16 @@ fun validateCareRecord(r:Record,records:List<Record>){
         require(r.kind=="透析");validateSession(s)
         if(s.prescriptionId.isNotBlank())require(records.any{it.id==s.prescriptionId&&it.owner==r.owner&&it.kind=="透析处方"&&it.treatmentPrescription!=null&&it.date<=r.date}){"处方归属或日期不符"}
     }
-    r.accessEvent?.let{a->require(r.kind=="通路");require(a.accessId.isNotBlank()&&a.type.isNotBlank()&&a.event.isNotBlank()){"请填写通路编号、类型和事件"};optionalDate(a.nextReview)}
+    r.accessEvent?.let{a->
+        require(r.kind=="通路");require(a.accessId.isNotBlank()&&a.type.isNotBlank()&&a.event.isNotBlank()){"请填写通路编号、类型和事件"}
+        listOf("计划复查日期" to a.nextReview,"建立日期" to a.establishedDate,"最近穿刺日期" to a.lastCannulationDate,"检查日期" to a.reviewedAt).forEach{(label,value)->optionalDate(value)}
+        optionalNumber(a.flowMlMin,"通路血流量",true)
+        listOf("狭窄率" to a.stenosisPercent,"再循环率" to a.recirculationPercent).forEach{(label,value)->
+            if(value.isNotBlank())require(number(value)?.let{it in 0.0..100.0}==true){label+"应为 0–100 的百分数"}
+        }
+        require(a.accessStatus.isBlank()||a.accessStatus in listOf("使用中","成熟待评估","暂未使用","功能异常待评估","已失功","已拔除")){"通路状态选项无效"}
+        require(a.reviewer.length<=80&&a.infectionAssessment.length<=1000){"检查人员或感染评估内容过长"}
+    }
     r.education?.let{e->require(r.kind=="宣教");require(e.topic.isNotBlank()){"请填写宣教主题"};optionalDate(e.nextReview)}
     r.followup?.let{f->
         require(r.kind=="复查");optionalDate(f.reviewedOn)
