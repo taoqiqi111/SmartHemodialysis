@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
     }
     ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
     ButtonBar("打印临床管理摘要",Icons.Outlined.Print){printClinicalSummary(ctx,p,all)}
-    Choices(kinds+listOf("时间轴","长期总结","通路管理","报告中心"),tab){tab=it}
+    Choices(listOf("长期总结","通路管理","报告中心","时间轴")+kinds,tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
     if(tab !in listOf("时间轴","长期总结","通路管理","报告中心"))ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}

@@ -4,6 +4,7 @@ import android.content.Context
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.WebView
+import android.webkit.WebSettings
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -31,7 +32,7 @@ import java.util.Locale
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             SummaryMetric("待复查",summary.pendingFollowups.toString(),Modifier.weight(1f))
             SummaryMetric("逾期复查",summary.overdueFollowups.toString(),Modifier.weight(1f))
-            SummaryMetric("活动通路",summary.accessCount.toString(),Modifier.weight(1f))
+            SummaryMetric("使用中通路",summary.accessCount.toString(),Modifier.weight(1f))
         }
         Label("最近一次透析："+summary.lastDialysisDate.ifBlank{"未记录"},14,Ink,true)
         Label("已录入治疗的 URR 均值："+(summary.meanUrr?.let{String.format(Locale.US,"%.1f%%",it)}?:"资料不足")+"；单室 Kt/V 均值："+(summary.meanKtV?.let{String.format(Locale.US,"%.2f",it)}?:"资料不足"),13,Muted)
@@ -56,7 +57,8 @@ import java.util.Locale
 }
 @Composable fun AccessManagementCard(records:List<Record>,open:(Record)->Unit,add:()->Unit){
     val overviews=remember(records){accessOverviews(records)};val today=LocalDate.now()
-    val overdue=overviews.count{it.reviewState(today)=="已逾期"}
+    val reviewable=listOf("使用中","成熟待评估","暂未使用","功能异常待评估")
+    val overdue=overviews.count{it.status in reviewable&&it.reviewState(today)=="已逾期"}
     CardArea{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
             Column(Modifier.weight(1f)){Label("血管通路专病管理",17,Ink,true);Label("共 "+overviews.size+" 条独立通路 · "+overviews.sumOf{it.eventCount}+" 次事件",12,Muted)}
@@ -123,10 +125,22 @@ import java.util.Locale
 }
 fun printClinicalHtml(ctx:Context,code:String,html:String){
     val printer=ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
-    val web=WebView(ctx);web.settings.javaScriptEnabled=false;web.settings.domStorageEnabled=false
+    val web=WebView(ctx)
+    web.settings.apply{
+        javaScriptEnabled=false
+        domStorageEnabled=false
+        loadsImagesAutomatically=true
+        defaultTextEncodingName="UTF-8"
+        mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        useWideViewPort=true
+        loadWithOverviewMode=true
+    }
+    web.setBackgroundColor(android.graphics.Color.WHITE)
     web.webViewClient=object:WebViewClient(){
         override fun onPageFinished(view:WebView,url:String){
-            printer.print("临床报告-"+code,view.createPrintDocumentAdapter("患者临床工作报告"),PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+            view.post{
+                printer.print("临床报告-"+code,view.createPrintDocumentAdapter("患者临床工作报告"),PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+            }
         }
     }
     web.loadDataWithBaseURL(null,html,"text/html","utf-8",null)

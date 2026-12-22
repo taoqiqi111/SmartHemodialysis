@@ -125,6 +125,9 @@ fun validateCareRecord(r:Record,records:List<Record>){
             if(value.isNotBlank())require(number(value)?.let{it in 0.0..100.0}==true){label+"应为 0–100 的百分数"}
         }
         require(a.accessStatus.isBlank()||a.accessStatus in listOf("使用中","成熟待评估","暂未使用","功能异常待评估","已失功","已拔除")){"通路状态选项无效"}
+        val sameId=records.filter{it.id!=r.id&&it.owner==r.owner&&it.kind=="通路"&&it.accessEvent?.accessId==a.accessId}.mapNotNull{it.accessEvent}
+        require(sameId.all{it.type.isBlank()||it.type==a.type}){"同一通路编号不能对应不同通路类型，请核对编号"}
+        require(sameId.all{it.side.isBlank()||it.side==a.side}){"同一通路编号不能对应不同侧别，请核对编号"}
         require(a.reviewer.length<=80&&a.infectionAssessment.length<=1000){"检查人员或感染评估内容过长"}
     }
     r.education?.let{e->require(r.kind=="宣教");require(e.topic.isNotBlank()){"请填写宣教主题"};optionalDate(e.nextReview)}

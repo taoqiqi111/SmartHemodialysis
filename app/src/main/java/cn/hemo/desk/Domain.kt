@@ -184,14 +184,47 @@ fun example():Desk{
     val p=Patient(code="SYNTH-01",name="示例甲",schedule="周一、三、五 · 上午",history="合成档案，仅供体验")
     val b=Patient(code="SYNTH-02",name="示例乙",schedule="周二、四、六 · 下午")
     val now=LocalDate.now()
-    return Desk(listOf(p,b),listOf(
-        Record(owner=p.id,kind="复查",title="核对本月化验报告"),
-        Record(owner=b.id,kind="复查",date=now.plusDays(2).toString(),title="整理透析记录"),
-        Record(owner=p.id,kind="症状",title="透析中腹部不适",notes="合成事件，待记录时间和处理经过")
-    )+listOf("102","109","106").mapIndexed{i,v->
-        Record(owner=p.id,kind="化验",title="月度化验",group="透析前",date=now.minusMonths((2-i).toLong()).toString(),
-            rows=parseLabs("Hb $v g/L\n血钾 ${listOf("4.4","4.6","4.5")[i]} mmol/L\n白蛋白 ${34+i} g/L"))
-    })
+    val records=mutableListOf(
+        Record(owner=p.id,kind="复查",title="核对本月化验报告",notes="合成示例待办，非真实患者记录"),
+        Record(owner=b.id,kind="复查",date=now.plusDays(2).toString(),title="整理透析记录",notes="合成示例待办，非真实患者记录"),
+        Record(owner=p.id,kind="症状",title="透析中腹部不适",notes="合成事件，待记录时间和处理经过；非真实患者记录")
+    )
+    // Synthetic-only P2 fixtures let the emulator exercise the specialist screens without real patient data.
+    val accessTimeline=listOf(60L to "建立",45L to "超声",30L to "日常检查",21L to "穿刺",14L to "日常检查",7L to "日常检查")
+    accessTimeline.forEachIndexed{index,item->
+        val date=now.minusDays(item.first)
+        records+=Record(owner=p.id,kind="通路",title="合成 AVF 事件 · "+item.second,date=date.toString(),
+            notes="合成演示数据，非真实临床记录",
+            accessEvent=AccessEvent(accessId="SYNTH-AVF-01",type="AVF",side="左侧",site="前臂",
+                event=item.second,accessStatus="使用中",establishedDate=if(index==0)date.toString() else "",
+                lastCannulationDate=if(index==5)now.minusDays(2).toString() else "",
+                thrill=if(index==5)"合成演示：可触及" else "",bruit=if(index==5)"合成演示：可闻" else "",
+                flowMlMin=if(index==5)"680" else "",stenosisPercent=if(index==5)"10" else "",
+                recirculationPercent=if(index==5)"3" else "",
+                infectionAssessment=if(index==5)"合成数据；不代表实际感染评估" else "",
+                ultrasound=if(index==5)"合成超声测量；非真实检查" else "",
+                reviewer=if(index==5)"演示数据" else "",reviewedAt=if(index==5)date.toString() else "",
+                nextReview=if(index==5)now.plusDays(14).toString() else "",
+                outcome="合成演示事件"))
+    }
+    records+=Record(owner=p.id,kind="透析",title="合成透析治疗记录",date=now.minusDays(1).toString(),
+        notes="合成示例，非真实临床数据",
+        treatmentSession=TreatmentSession(
+            prescription=TreatmentPrescription(modality="HD",minutes="240",bloodFlow="250",dialysateFlow="500",dialyzer="示例透析器",access="SYNTH-AVF-01",targetWeight="60",plannedUfMl="1800"),
+            actualMinutes="240",preKg="61.8",postKg="60",machineUfMl="1800",actualBloodFlow="250",
+            actualAnticoagulation="合成示例",preBun="24",postBun="8"))
+    records+=Record(owner=p.id,kind="用药",title="合成用药记录（演示）",date=now.minusDays(3).toString(),
+        notes="非真实处方，不可用于患者",
+        medication=MedicationPlan(ingredient="示例成分",product="示例药品",dose="1",unit="片",frequency="每日一次",route="口服",timing="早餐后",indication="演示用途",reviewNote="非真实处方"))
+    records+=Record(owner=p.id,kind="宣教",title="血管通路保护宣教（演示）",date=now.minusDays(10).toString(),
+        notes="合成演示内容，非真实宣教记录",
+        education=EducationEntry(topic="血管通路",adherence="未评估",barriers="合成演示数据",agreedPlan="演示计划，不代表真实医嘱",teachBack="演示数据",nextReview=now.plusDays(30).toString()))
+    records+=listOf("102","109","106").mapIndexed{i,v->
+        Record(owner=p.id,kind="化验",title="月度化验（合成示例）",group="透析前",date=now.minusMonths((2-i).toLong()).toString(),
+            notes="合成数据，非真实化验报告",
+            rows=parseLabs("Hb "+v+" g/L\\n血钾 "+listOf("4.4","4.6","4.5")[i]+" mmol/L\\n白蛋白 "+(34+i)+" g/L"))
+    }
+    return Desk(listOf(p,b),records)
 }
 
 fun asCsv(records:List<Record>):String {
