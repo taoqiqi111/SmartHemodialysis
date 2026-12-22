@@ -648,3 +648,28 @@ suspend fun publicDrugLabels(query:String,kind:String,offset:Int):List<PublicDru
     return try{parsePublicDrugLabels(Json.parseToJsonElement(httpText(url,maxBytes=12_000_000)).jsonObject)}
     catch(e:OnlineError){if(e.message?.startsWith("HTTP 404")==true)emptyList() else throw e}
 }
+
+
+fun parseRxIngredients(data:JsonObject):List<ActiveIngredient>{
+    val group=data["relatedGroup"] as? JsonObject?:return emptyList()
+    return (group["conceptGroup"] as? JsonArray).orEmpty().flatMap{el->
+        val g=el as? JsonObject?:return@flatMap emptyList()
+        if(g.str("tty")!="IN")return@flatMap emptyList()
+        (g["conceptProperties"] as? JsonArray).orEmpty().mapNotNull{p->
+            val o=p as? JsonObject?:return@mapNotNull null
+            val id=o.str("rxcui");val name=o.str("name")
+            if(!id.matches(Regex("[0-9]+"))||!validIngredient(name))null else ActiveIngredient(normalizedIngredient(name),identifyDrug(name)?.name.orEmpty(),id)
+        }
+    }.distinctBy{it.rxcui}
+}
+suspend fun rxComposition(product:RxProduct):DrugComposition{
+    require(product.id.matches(Regex("[0-9]+"))&&product.type in listOf("SCD","SBD","MIN","IN")){"仅支持明确的单一产品或成分概念，不自动拆解品牌集合、药包或模糊匹配"}
+    val root="https://rxnav.nlm.nih.gov/REST/rxcui/"+product.id
+    val properties=http(root+"/properties.json")["properties"] as? JsonObject?:error("产品概念不存在")
+    require(properties.str("rxcui")==product.id&&properties.str("tty")==product.type){"产品概念身份不一致"}
+    val name=properties.str("name")
+    val ingredients=if(product.type=="IN")listOf(ActiveIngredient(normalizedIngredient(name),identifyDrug(name)?.name.orEmpty(),product.id))else parseRxIngredients(http(root+"/related.json?tty=IN"))
+    val c=DrugComposition(name,ingredients,"https://rxnav.nlm.nih.gov/REST/rxcui/"+product.id+"/related.json?tty=IN","RxNorm "+today(),"RxCUI "+product.id)
+    require(validComposition(c)){"未得到可核验的有效成分列表"}
+    return c
+}

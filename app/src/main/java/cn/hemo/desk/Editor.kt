@@ -200,6 +200,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     selectedPatient:Patient?=null,
     allPatients:List<Patient> = emptyList(),
     libraryRecords:List<Record> = emptyList(),
+    drugMappings:List<DrugComposition> = emptyList(),
     collect:((Record)->Unit)?=null,
     submit:(Record,Map<String,ByteArray>,List<Record>)->Unit
 ){
@@ -371,7 +372,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                         Text("在线查说明书")
                     }
                 }
-                MedicationPlanFields(selectedPatient,r,patientRecords,libraryRecords){updated->r=updated;confirm=false}
+                MedicationPlanFields(selectedPatient,r,patientRecords,libraryRecords,drugMappings){updated->r=updated;confirm=false}
                 if(r.title.isNotBlank()){
                     val liveAlerts=remember(r,patientRecords){evaluateMedicationSafety(patientRecords,r)}
                     if(liveAlerts.isNotEmpty()){

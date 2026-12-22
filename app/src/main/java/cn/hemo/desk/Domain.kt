@@ -24,14 +24,14 @@ fun today() = LocalDate.now().toString()
 @Serializable data class MedicationPlan(
     val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
     val frequency:String="",val route:String="",val timing:String="",val indication:String="",
-    val phase:String="",val reviewNote:String=""
+    val phase:String="",val reviewNote:String="",val composition:DrugComposition?=null
 )
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
     val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan()
 )
-@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap()) {
+@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap(),val drugMappings:List<DrugComposition> = emptyList()) {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
     fun upsert(p:Patient):Desk {
         require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写姓名并检查档案编号"}

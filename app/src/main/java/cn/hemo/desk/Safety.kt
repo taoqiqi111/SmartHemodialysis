@@ -134,7 +134,12 @@ fun evaluateMedicationSafety(records:List<Record>,extraMed:Record?=null):List<Sa
     val sf=latestLabValue(records,"SF")?.let{strictLab(it.first,"ng/mL","μg/L","µg/L","ug/L") to it.second}
     val plt=latestLabValue(records,"PLT")?.let{strictLab(it.first,"10^9/L","×10^9/L","10⁹/L","×10⁹/L","10*9/L") to it.second}
 
-    fun has(med:Record,vararg terms:String)=terms.any{med.title.contains(it,true)||med.notes.contains(it,true)}
+    fun has(med:Record,vararg terms:String):Boolean{
+        val resolved=resolveIngredients(med)
+        if(resolved.ids.isNotEmpty())return terms.any{term->resolved.ids.any{id->id.contains(term,true)||identifyDrug(id)?.name?.contains(term,true)==true}}
+        if(med.medication.composition!=null||exactComposition(med.title)!=null||med.medication.ingredient.isNotBlank())return false
+        return terms.any{med.title.contains(it,true)}
+    }
 
     activeMeds.forEach{med->
         val required=when{

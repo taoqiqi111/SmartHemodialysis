@@ -170,22 +170,24 @@ suspend fun lookupDdi(ctx:Context,records:List<Record>,candidate:Record?=null):L
     DdiDb(ctx.applicationContext).use{helper->
         val db=helper.readableDatabase
         val hasData=scalar(db,"SELECT COUNT(*) FROM source_file")>0
-        val mapped=meds.map{r->ddiLookupName(r).takeIf{it.isNotBlank()}?.let{ids(db,it)}.orEmpty()}
+        val resolved=meds.map(::resolveIngredients)
+        val mapped=resolved.map{r->r.ids.map{ids(db,it)}}
         meds.indices.flatMap{i->(i+1 until meds.size).mapNotNull{j->
             ensureActive()
             val a=meds[i];val b=meds[j];if(a.owner!=b.owner)return@mapNotNull null
             val x=mapped[i];val y=mapped[j]
             val matches=mutableListOf<DdiMatch>()
-            if(x.size==1&&y.size==1){
-                val p=x.single();val q=y.single();val ordered=listOf(p.first,q.first).sorted()
+            for(xx in x.filter{it.size==1})for(yy in y.filter{it.size==1}){
+                val p=xx.single();val q=yy.single();val ordered=listOf(p.first,q.first).sorted()
                 db.rawQuery("SELECT level FROM ddi WHERE a=? AND b=?",ordered.toTypedArray()).use{c->
                     while(c.moveToNext())matches+=DdiMatch(p.second,q.second,c.getString(0),p.first,q.first)
                 }
             }
             DdiPairResult(a.title,b.title,matches,when{
                 !hasData->"未导入公开数据"
-                x.size!=1||y.size!=1->"成分未映射或同名歧义"
+                matches.isNotEmpty()&&(!resolved[i].complete||!resolved[j].complete||x.any{it.size!=1}||y.any{it.size!=1})->"部分命中，仍有成分或产品待核验"
                 matches.isNotEmpty()->"公开库命中（研究参考）"
+                x.isEmpty()||y.isEmpty()||x.any{it.size!=1}||y.any{it.size!=1}||!resolved[i].complete||!resolved[j].complete->"成分未映射或产品待核验"
                 else->"当前导入库未收录，不代表无相互作用"
             })
         }}

@@ -119,13 +119,14 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         ButtonBar("公共药品数据中心",Icons.Outlined.Medication){push("公共药品数据库")}
                         MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})
                     }
+                    "药品名称映射"->MappingCenter(d.drugMappings){rows->vm.write(d.copy(drugMappings=rows)){notify("药品映射已保存")}}
                     "公共药品数据库"->DrugDatabaseScreen{r->runCatching{d.save(r)}.onSuccess{new->vm.write(new){notify("已收藏待审核标签")}}.onFailure{notify(it.message.orEmpty())}}
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         vm.write(d.save(change)){back()}
                     })
                     in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
                         patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
-                        selectedPatient=p,allPatients=d.people,libraryRecords=d.records.filter{it.kind=="资料"&&it.owner.isBlank()},
+                        selectedPatient=p,allPatients=d.people,libraryRecords=d.records.filter{it.kind=="资料"&&it.owner.isBlank()},drugMappings=d.drugMappings,
                         collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}
                     ){r,pics,extras->
                         runCatching{
@@ -161,6 +162,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "加密备份"->BackupScreen(vm,d)
                     "知识库"->{
                         ButtonBar("公共药品数据库 / 相互作用库",Icons.Outlined.Medication){push("公共药品数据库")}
+                        ButtonBar("中文名称映射 / 复方拆解",Icons.Outlined.Medication){push("药品名称映射")}
                         ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}
                         ButtonBar("公开文献语义检索",Icons.Outlined.Search){push("公开文献语义检索")}
                         var q by remember{mutableStateOf("")}

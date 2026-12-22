@@ -47,7 +47,20 @@ val reviewDrugs=listOf(
     drug("roxadustat","罗沙司他","罗沙司他胶囊","爱瑞卓"),
     drug("iron sucrose","蔗糖铁","蔗糖铁注射液"),
     drug("lanthanum carbonate","碳酸镧","碳酸镧咀嚼片"),
-    drug("paricalcitol","帕立骨化醇","帕立骨化醇注射液")
+    drug("paricalcitol","帕立骨化醇","帕立骨化醇注射液"),
+    drug("valsartan","缬沙坦","缬沙坦胶囊","缬沙坦片"),
+    drug("hydrochlorothiazide","氢氯噻嗪","氢氯噻嗪片"),
+    drug("irbesartan","厄贝沙坦","厄贝沙坦片"),
+    drug("telmisartan","替米沙坦","替米沙坦片"),
+    drug("sacubitril","沙库巴曲"),
+    drug("sulfamethoxazole","磺胺甲噁唑","磺胺甲恶唑"),
+    drug("trimethoprim","甲氧苄啶","甲氧苄啶片"),
+    drug("amoxicillin","阿莫西林","阿莫西林胶囊","阿莫西林片","阿莫西林钠"),
+    drug("clavulanic acid","克拉维酸","克拉维酸钾"),
+    drug("nifedipine","硝苯地平","硝苯地平控释片","硝苯地平缓释片"),
+    drug("bisoprolol","比索洛尔","富马酸比索洛尔片"),
+    drug("sodium citrate","枸橼酸钠","枸橼酸钠（局部抗凝 RCA）"),
+    drug("levocarnitine","左卡尼汀","左卡尼汀注射液")
 )
 private fun identityKey(s:String)=s.trim().lowercase(Locale.ROOT)
     .replace(Regex("""\s+\d+(?:\.\d+)?\s*(?:mg|g|mcg|[μµ]g|iu|u|毫克|微克|克)(?:/片)?$"""),"")
@@ -100,7 +113,7 @@ val interactionRules=listOf(
     pair("INT-15","calcitriol","calcium carbonate",AlertLevel.CAUTION,"总钙负荷增加可能引起高钙","结合钙、磷和实际元素钙摄入审核。",calcLabel),
     pair("INT-16","calcitriol","digoxin",AlertLevel.HIGH,"高钙状态可能增加洋地黄相关心律失常风险","核查钙、电解质、心电图及地高辛暴露。",calcLabel)
 )
-data class PairFinding(val first:Record,val second:Record,val rules:List<PairRule>,val duplicate:Boolean,val identified:Boolean){
+data class PairFinding(val first:Record,val second:Record,val rules:List<PairRule>,val duplicate:Boolean,val identified:Boolean,val sharedIngredients:List<String> = emptyList()){
     val status get()=when{duplicate->"重复有效成分";rules.isNotEmpty()->"已知相互作用";!identified->"药名未识别，无法核查";else->"当前规则库未覆盖"}
 }
 fun activeMedicationList(records:List<Record>,candidate:Record?=null):List<Record>{
@@ -112,15 +125,16 @@ fun pairFindings(records:List<Record>,candidate:Record?=null):List<PairFinding>{
     return meds.indices.flatMap{i->(i+1 until meds.size).mapNotNull{j->
         val a=meds[i];val b=meds[j]
         if(a.owner!=b.owner)return@mapNotNull null
-        val x=identifyMedication(a);val y=identifyMedication(b)
-        val matched=if(x==null||y==null)emptyList() else interactionRules.filter{(x.id in it.a&&y.id in it.b)||(y.id in it.a&&x.id in it.b)}
-        PairFinding(a,b,matched,x!=null&&y!=null&&x.id==y.id,x!=null&&y!=null)
+        val x=resolveIngredients(a);val y=resolveIngredients(b)
+        val matched=interactionRules.filter{rule->x.ids.any{i->y.ids.any{j->(i in rule.a&&j in rule.b)||(j in rule.a&&i in rule.b)}}}
+        val shared=x.ids.intersect(y.ids.toSet()).toList()
+        PairFinding(a,b,matched,shared.isNotEmpty(),x.complete&&y.complete,shared)
     }}
 }
 fun interactionAlerts(records:List<Record>,candidate:Record?=null):List<SafetyAlert>{
     return pairFindings(records,candidate).flatMap{p->
         val names=p.first.title+" + "+p.second.title
-        val duplicates=if(p.duplicate)listOf(SafetyAlert(AlertLevel.HIGH,"重复有效成分",names,"药品名称映射到同一成分","核查是否重复录入或重复给药。"))else emptyList()
+        val duplicates=if(p.duplicate)listOf(SafetyAlert(AlertLevel.HIGH,"重复有效成分",names,"共享成分："+p.sharedIngredients.joinToString("、"),"核查实际产品及是否重复给药。"))else emptyList()
         duplicates+p.rules.map{rule->SafetyAlert(rule.level,"相互作用 "+rule.code,names,rule.mechanism,rule.action+" "+rule.source.name+" §"+rule.source.section+"；仅供复核。")}
     }
 }
@@ -140,7 +154,9 @@ val doseProfiles=listOf(
 data class DoseReview(val messages:List<String>,val source:LabelSource?,val dailyMg:Double?)
 fun reviewDose(p:Patient?,r:Record,records:List<Record>):DoseReview{
     val plan=r.medication
-    val id=identifyMedication(r)?.id
+    val resolved=resolveIngredients(r)
+    if(resolved.ids.size>1||plan.composition?.ingredients?.size?.let{it>1}==true)return DoseReview(listOf("复方药物：必须按实际产品的各成分规格核查；整片剂量不能当作任何单一成分剂量。"),null,null)
+    val id=resolved.ids.singleOrNull()?.takeIf{resolved.complete}
     val profile=doseProfiles.firstOrNull{it.id==id}
     val daily=mgPerDay(plan)
     val result=mutableListOf<String>()

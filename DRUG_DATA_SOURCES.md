@@ -6,3 +6,9 @@
 - 中国 NMPA: https://datasearch.nmpa.gov.cn/ ，核对批准文号和厂家；未确认完整说明书公开批量 API，不爬取受限网站。
 - DrugBank: https://go.drugbank.com/clinical/drug_drug_interaction_checker/ ，需要取得适用授权/API 密钥后才能接入；本次未实现。
 - 版本快照/导入哈希只是来源记录，不代表医学核验。独立公用SQLite索引不包含患者资料，不参加患者加密备份，可重新导入。正式临床使用、商业用途及完整国内药品库需相应授权和验证。
+
+## 中文名称及复方
+- WHODrug Global Chinese: https://who-umc.org/whodrug-global-chinese/ ，订阅授权，不随仓库分发；自定义CSV不是原生文件解析器。
+- RxNorm IN/MIN/PIN: https://www.nlm.nih.gov/research/umls/rxnorm/faq.html 与 https://lhncbc.nlm.nih.gov/RxNav/APIs/api-RxNorm.getRelatedByType.html 。仅明确产品概念查询 IN，不将 MIN/PIN 重复计算。
+- 公开中文目录映射来源逐项记录在 DrugComposition.kt；仅用于核对名称与成分，不证明厂家、剂量或国内批准适应证。
+- 摩熵数科中国批文接口 https://open.bcpmdata.com/api/12.html 提供中英文成分及产品信息，需授权，未接入。

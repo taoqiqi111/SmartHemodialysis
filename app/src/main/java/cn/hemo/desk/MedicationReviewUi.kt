@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalContext
     val pairs=remember(records,candidate){pairFindings(records,candidate)}
     val meds=remember(records,candidate){activeMedicationList(records,candidate)}
     val matched=pairs.count{it.rules.isNotEmpty()||it.duplicate}
-    val unknown=meds.filter{identifyMedication(it)==null}
+    val unknown=meds.filter{!resolveIngredients(it).complete}
     var expand by remember{mutableStateOf(false)}
     Label("联合用药逐对审核",17,Ink,true)
     Label("当前 "+meds.size+" 条有效用药；"+pairs.size+" 个同患者组合，"+matched+" 个命中规则。未命中不代表无相互作用。",13,Muted)
@@ -28,13 +28,13 @@ import androidx.compose.ui.platform.LocalContext
     pairs.filter{it.rules.isNotEmpty()||it.duplicate}.forEach{pair->
         HorizontalDivider()
         Label(pair.first.title+" + "+pair.second.title,15,Ink,true)
-        if(pair.duplicate)Label("高风险：重复有效成分，核对商品名和实际用量。",13,Peach)
+        if(pair.duplicate)Label("重复有效成分："+pair.sharedIngredients.joinToString("、")+"，核对实际用量。",13,Peach)
         pair.rules.forEach{rule->
             Label(rule.level.label+" · "+rule.code+"（美国参考）",13,Peach,true)
             Label(rule.mechanism,13)
             Label(rule.action,13,Muted)
             if(rule.dailyLimitMg!=null){
-                val target=listOf(pair.first,pair.second).firstOrNull{identifyMedication(it)?.id==rule.limitedDrug}
+                val target=listOf(pair.first,pair.second).firstOrNull{resolveIngredients(it).ids.singleOrNull()==rule.limitedDrug&&resolveIngredients(it).complete}
                 val dose=target?.medication?.let(::mgPerDay)
                 Label(when{dose==null->"联用剂量未能核查";dose>rule.dailyLimitMg->"录入每日总量超过美国参考联用限制";else->"未超过该参考限制，不代表联用安全"},13,Peach)
             }
@@ -85,7 +85,7 @@ import androidx.compose.ui.platform.LocalContext
     }
     Label("候选清单是治疗类别检索，不是优先级排名或处方。缺资料、剂型或证据时不生成个体化剂量。",13,Muted)
 }
-@Composable fun MedicationPlanFields(p:Patient?,r:Record,records:List<Record>,library:List<Record>,change:(Record)->Unit){
+@Composable fun MedicationPlanFields(p:Patient?,r:Record,records:List<Record>,library:List<Record>,mappings:List<DrugComposition> = emptyList(),change:(Record)->Unit){
     var candidates by remember{mutableStateOf(false)}
     TextButton({candidates=!candidates}){Text(if(candidates)"收起候选药物" else "按治疗目的比较候选药物")}
     if(candidates)CandidateReview(p,records,library){drug,goal->
@@ -94,8 +94,8 @@ import androidx.compose.ui.platform.LocalContext
     }
     val plan=r.medication
     Label("结构化剂量审核（仅演示）",16,Ink,true)
-    Label("成分映射："+(identifyMedication(r)?.name?:"待确认"),13,Muted)
-    Field("有效成分（通用名）",plan.ingredient){change(r.copy(medication=plan.copy(ingredient=it)))}
+    CompositionPicker(r,mappings,change)
+    if(plan.composition==null&&exactComposition(r.title)==null)Field("有效成分（单方通用名）",plan.ingredient){change(r.copy(medication=plan.copy(ingredient=it)))}
     Field("实际厂家、剂型与规格",plan.product){change(r.copy(medication=plan.copy(product=it)))}
     Choices(treatmentGoals.map{it.name}+listOf("其他"),plan.indication){change(r.copy(medication=plan.copy(indication=it)))}
     Choices(listOf("起始","维持","调量"),plan.phase){change(r.copy(medication=plan.copy(phase=it)))}
