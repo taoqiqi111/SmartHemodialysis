@@ -7,22 +7,31 @@ import java.util.UUID
 fun uid() = UUID.randomUUID().toString()
 fun today() = LocalDate.now().toString()
 @Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false,
-    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList()){
+    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory()){
     fun withReview(row:DialysisReview)=copy(reviews=(reviews.filterNot{it.date==row.date}+row).sortedByDescending{it.date})
     fun summary()=listOf(code,sex,age.takeIf{it.isNotBlank()}?.plus(" 岁").orEmpty(),schedule).filter{it.isNotBlank()}.joinToString("  ")
 }
+@Serializable data class ClinicalMemory(val primaryDisease:String="",val comorbidities:String="",val allergies:String="",val intolerance:String="",val priorTreatment:String="",val hospitalHistory:String="",val residualUrine:String="",val confirmedNotes:String="")
+@Serializable data class StudyRoute(val channel:String="",val model:String="")
+@Serializable data class DocumentInfo(val format:String="",val completeness:String="未核验",val version:String="",val manufacturer:String="",val product:String="",val approvalNumber:String="")
 @Serializable data class DialysisReview(
     val date:String=today(),val access:String="",val signs:String="",
     val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
     val anticoagulant:String="",val dryKg:String=""
 )
-@Serializable data class ResultRow(val key:String,val value:String,val unit:String)
+@Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
+@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false)
+@Serializable data class MedicationPlan(
+    val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
+    val frequency:String="",val route:String="",val timing:String="",val indication:String="",
+    val phase:String="",val reviewNote:String="",val composition:DrugComposition?=null
+)
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
-    val photo:String="",val done:Boolean=false,val source:String="",val tags:String=""
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan()
 )
-@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动") {
+@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap(),val drugMappings:List<DrugComposition> = emptyList()) {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
     fun upsert(p:Patient):Desk {
         require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写姓名并检查档案编号"}
@@ -45,122 +54,21 @@ fun today() = LocalDate.now().toString()
         return copy(records=listOf(r)+records.filterNot{it.id==r.id})
     }
 }
+fun labLine(row:ResultRow):String {
+    val core=row.key+" "+row.value+" "+row.unit
+    return if(row.reference.isBlank()&&row.flag.isBlank())core else core+" | "+row.reference+" | "+row.flag
+}
 fun parseLabs(text:String):List<ResultRow> = text.lines().filter{it.isNotBlank()}.mapIndexed { index, line ->
-    val pieces=line.trim().split(Regex("[,，|\\s]+"),limit=3)
-    require(pieces.size==3 && pieces[2].isNotBlank() && pieces[1].matches(Regex("[<>≤≥]?[+-]?[0-9]+(\\.[0-9]+)?"))){"第 ${index+1} 行请按「项目 数值 单位」填写"}
-    ResultRow(pieces[0],pieces[1],pieces[2])
+    val cells=line.split("|")
+    require(cells.size<=3){"第 "+(index+1)+" 行附加字段过多"}
+    val pieces=cells[0].trim().split(Regex("[,，\\s]+"),limit=3)
+    require(pieces.size==3 && pieces[2].isNotBlank() && pieces[1].matches(Regex("[<>≤≥]?[+-]?[0-9]+(\\.[0-9]+)?"))){"第 "+(index+1)+" 行请按「项目 数值 单位」填写"}
+    val reference=cells.getOrNull(1)?.trim().orEmpty()
+    val flag=cells.getOrNull(2)?.trim().orEmpty()
+    require(flag in listOf("","↑","↓","H","L","正常","异常","*")){"第 "+(index+1)+" 行异常标记无法识别，请核对"}
+    ResultRow(pieces[0],pieces[1],pieces[2],reference,flag)
 }
-// Parse single-column, two-column, numbered, asterisked, and ref-range-trailing hospital lab reports.
-private fun normalizeUnitToken(raw:String):String=raw
-    .replace("10-9/L","10^9/L",true)
-    .replace("10-12/L","10^12/L",true)
-    .replace("10⁹/L","10^9/L",true)
-    .replace("10¹²/L","10^12/L",true)
-    .replace("10~9/L","10^9/L",true)
-    .replace("10~12/L","10^12/L",true)
-    .replace("10°/L","10^9/L",true)
-    .replace("fl","fL")
-    .replace("f1","fL")
-    .replace("g/l","g/L")
-    .replace("mmol/l","mmol/L")
-    .replace("μmol/l","μmol/L")
-    .replace("u/l","U/L")
-    .trim()
-
-private fun isUnitLike(token:String):Boolean=token.matches(Regex("""^(?:10[\^~\-⁰¹²⁹°]?\d+/[Ll]|[a-zA-Zμµ%‰]+(?:/[a-zA-Z0-9^·]+)?)$""")) && token.any{it.isLetter()||it=='%'}
-
-private fun cleanLabName(raw:String):String=raw
-    .replace(Regex("""^\s*\d{1,3}\s*[.)、]?\s*"""),"")
-    .replace(Regex("""[*★※]+"""),"")
-    .replace(Regex("""\s+"""),"")
-    .trim()
-
-private fun shouldSkipLabLine(line:String):Boolean{
-    val skip=listOf("项目名称","检验项目","检验结果","参考区间","参考范围","采样时间","收样时间","报告时间","检验者","核对者","声明","备注","第","送检","临床诊断","条码号","样本","病区","病床号","医院","检验科","报告单")
-    return skip.any{line.contains(it)}
-}
-
-private fun parseLabSegment(seg:String):String?{
-    val s=seg.trim().replace(Regex("[|｜]")," ").replace(Regex("\\s+")," ")
-    if(s.isBlank()||shouldSkipLabLine(s)) return null
-    val numVal="""([<>≤≥]?[+-]?\d+(?:\.\d+)?)"""
-    // Pattern A: [row] Name[*] Value [↑↓HL] [refLow-refHigh] Unit
-    val pWithRef=Regex("""^(?:\d{1,3}\s*[.)、]?\s*)?([\p{L}][\p{L}0-9()（）.\-+%/*★※]{0,24})\s+$numVal(?:\s*[↑↓HLhl偏高低]{1,2})?\s+(?:\d+(?:\.\d+)?\s*[-~～–—]\s*\d+(?:\.\d+)?\s*)?([a-zA-Zμµ×%‰/0-9^·⁹¹²°\-]+)(?:\s.*)?$""")
-    pWithRef.matchEntire(s)?.let{m->
-        val name=cleanLabName(m.groupValues[1])
-        val value=m.groupValues[2]
-        val unit=normalizeUnitToken(m.groupValues[3])
-        if(name.isNotBlank() && isUnitLike(unit) && !name.matches(Regex("^(?:男|女|ID|号|姓名|性别|年龄)$"))){
-            return "$name $value $unit"
-        }
-    }
-    // Pattern B: [row] Name[*] Value [↑↓HL] [refRange without unit] -> infer known unit from LabGuide
-    val pKnown=Regex("""^(?:\d{1,3}\s*[.)、]?\s*)?([\p{L}][\p{L}0-9()（）.\-+%/*★※]{0,24})\s+$numVal(?:\s*[↑↓HLhl偏高低]{1,2})?(?:\s+\d+(?:\.\d+)?\s*[-~～–—]\s*\d+(?:\.\d+)?)?\s*$""")
-    pKnown.matchEntire(s)?.let{m->
-        val name=cleanLabName(m.groupValues[1])
-        val value=m.groupValues[2]
-        val ref=findLabReference(name)
-        if(ref!=null && ref.defaultUnit.isNotBlank()){
-            return "$name $value ${ref.defaultUnit}"
-        }
-    }
-    return null
-}
-
-fun suggestions(raw:String):String {
-    val lines=raw.lines().map{it.trim()}.filter{it.isNotBlank()}
-    val results=mutableListOf<String>()
-    val seenKeys=mutableSetOf<String>()
-    fun addIfNew(row:String){
-        val key=row.substringBefore(" ")
-        if(key.isNotBlank() && seenKeys.add(key)) results+=row
-    }
-    for(line in lines){
-        if(shouldSkipLabLine(line)) continue
-        // Split merged two-column rows like: "1 红细胞* 3.92 3.8-5.1 10^12/L 13 嗜酸细胞百分比 2.5 0.4-8.0 %"
-        val parts=line.split(Regex("""\s+(?=\d{1,2}\s+[\p{L}])"""))
-        var matchedAny=false
-        for(part in parts){
-            parseLabSegment(part)?.let{addIfNew(it);matchedAny=true}
-        }
-        if(!matchedAny) parseLabSegment(line)?.let{addIfNew(it)}
-    }
-    // Fallback multi-line pass for separated table cells (e.g. "血红蛋白*" on line i, "115" on line i+1, "115-150 g/L" on line i+2)
-    var i=0
-    while(i<lines.size){
-        val candName=cleanLabName(lines[i])
-        if(candName.isNotBlank() && findLabReference(candName)!=null && !seenKeys.contains(candName)){
-            var valStr:String?=null
-            var unitStr:String?=null
-            for(j in (i+1)..minOf(lines.size-1,i+4)){
-                val t=lines[j].replace(Regex("[↑↓HLhl]"),"").trim()
-                if(valStr==null && t.matches(Regex("""^[<>≤≥]?[+-]?\d+(?:\.\d+)?$"""))){
-                    valStr=t
-                }else if(valStr!=null){
-                    val um=Regex("""([a-zA-Zμµ%‰/0-9^·⁹¹²°\-]+)$""").find(t)?.groupValues?.get(1)
-                    if(um!=null && isUnitLike(normalizeUnitToken(um))){
-                        unitStr=normalizeUnitToken(um)
-                        break
-                    }
-                    if(findLabReference(cleanLabName(t))!=null) break
-                }
-            }
-            if(valStr!=null){
-                val finalUnit=unitStr?:findLabReference(candName)?.defaultUnit.orEmpty()
-                if(finalUnit.isNotBlank()) addIfNew("$candName $valStr $finalUnit")
-            }
-        }
-        i++
-    }
-    return results.joinToString("\n")
-}
-
-fun extractLabHeaderDate(raw:String):String?{
-    val priority=Regex("""(?:采样时间|采样日期|检验日期|送检日期|报告时间|日期)\s*[:：]?\s*(20\d{2})\s*[-年/\.]\s*(\d{1,2})\s*[-月/\.]\s*(\d{1,2})""")
-    val m=priority.find(raw)?:return null
-    val (y,mo,d)=m.destructured
-    return runCatching{LocalDate.of(y.toInt(),mo.toInt(),d.toInt()).toString()}.getOrNull()
-}
+fun suggestions(raw:String):String = labDraft(raw).rows.joinToString("\n",transform=::labLine)
 fun excerpts(items:List<Record>,query:String):List<Record>{
     val terms=query.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
     return items.filter{r->r.kind=="资料" && terms.all{t->listOf(r.title,r.group,r.source,r.notes,r.tags).any{it.contains(t,true)}}}

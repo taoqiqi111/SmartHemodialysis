@@ -59,10 +59,11 @@ import java.time.temporal.ChronoUnit
             }
         }
     }
-    val groups=records.map{it.group}.distinct()
+    val groups=records.map(::comparisonPartition).distinct()
     var phase by remember(groups){mutableStateOf(groups.first())}
     if(groups.size>1)Choices(groups,phase){phase=it}
-    val set=records.filter{it.group==phase}
+    val original=records.filter{comparisonPartition(it)==phase}
+    val set=original.map{it.copy(rows=comparisonRows(it))}
     val allNames=set.flatMap{it.rows}.map{it.key to it.unit}.distinct()
     var filterMode by remember{mutableStateOf("全部指标")}
     val names=remember(allNames,filterMode,set){
@@ -87,7 +88,7 @@ import java.time.temporal.ChronoUnit
     CardArea {
         Group("化验对比","导出 CSV"){export.launch("demo-labs-"+today()+".csv")}
         Choices(listOf("全部指标","仅看异常"),filterMode){filterMode=it}
-        Label("横滑查看日期，点项目看趋势，点日期查原记录。",12,Muted)
+        Label("按采样阶段、标本与方法分组；支持已明确的名称和 Hb 单位换算，点日期查看原记录。未知方法不保证可比。",12,Muted)
         Row{
             Column(Modifier.width(104.dp)){
                 Box(Modifier.height(50.dp),contentAlignment=Alignment.CenterStart){Label("项目 / 单位",12,Muted)}
@@ -106,11 +107,13 @@ import java.time.temporal.ChronoUnit
             }
             Row(Modifier.horizontalScroll(scroll)){
                 set.forEach{r->
-                    Column(Modifier.width(96.dp).clickable{open(r)},horizontalAlignment=Alignment.CenterHorizontally){
+                    Column(Modifier.width(96.dp).clickable{original.firstOrNull{it.id==r.id}?.let(open)},horizontalAlignment=Alignment.CenterHorizontally){
                         Box(Modifier.height(50.dp),contentAlignment=Alignment.Center){Label(r.date,12,Ocean,true)}
                         names.forEach{n->
                             Box(Modifier.fillMaxWidth().height(52.dp).background(if(n==current) Paper else White),contentAlignment=Alignment.Center){
-                                Label(r.rows.firstOrNull{it.key==n.first && it.unit==n.second}?.value?:"—",15,if(n==current)Ocean else Ink,true)
+                                val result=r.rows.firstOrNull{it.key==n.first && it.unit==n.second}
+                                val flag=result?.flag.orEmpty().ifBlank{result?.let{referenceStatus(it).takeIf{f->f=="↑"||f=="↓"}}.orEmpty()}
+                                Label((result?.value?:"—")+" "+flag,15,if(flag=="↑"||flag=="↓")Peach else if(n==current)Ocean else Ink,true)
                             }
                         }
                     }
