@@ -27,6 +27,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -746,7 +747,12 @@ internal fun paginateReflowBlocks(blocks:List<ReflowBlock>,maxChars:Int):List<Li
 private suspend fun extractPdfPageBlocks(ctx:Context,handle:PdfHandle,file:File,index:Int,onProgress:suspend(String)->Unit):List<ReflowBlock> = handle.mutex.withLock{
     handle.renderer.openPage(index).use{page->
         val native=runCatching{page.textContents.mapNotNull{tc->
-            val text=tc.text.trim();if(text.isBlank())null else{val b=tc.bounds;PdfTextBox(text,b.left,b.top,b.right,b.bottom)}
+            val text=tc.text.trim();if(text.isBlank())null else{
+                val rects=tc.bounds
+                val l=rects.minOfOrNull{it.left}?:0f;val top=rects.minOfOrNull{it.top}?:0f
+                val right=rects.maxOfOrNull{it.right}?:page.width.toFloat();val bottom=rects.maxOfOrNull{it.bottom}?:page.height.toFloat()
+                PdfTextBox(text,l,top,right,bottom)
+            }
         }}.getOrDefault(emptyList())
         if(native.isNotEmpty())return@withLock reflowPdfBoxes(native,page.width.toFloat(),page.height.toFloat())
         onProgress("扫描 PDF 第 "+(index+1)+" / "+handle.pageCount+" 页，正在 OCR")
@@ -757,7 +763,7 @@ private suspend fun extractPdfPageBlocks(ctx:Context,handle:PdfHandle,file:File,
             try{
                 page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 val paddle=try{PaddleOcrRuntime.recognize(ctx,bitmap,onProgress)}catch(e:CancellationException){throw e}catch(_:Exception){null}
-                val boxes=if(paddle!=null){
+                val boxes=if(paddle!=null&&paddle.results.isNotEmpty()){
                     paddle.results.mapNotNull{line->
                         if(line.text.isBlank()||line.box.points.isEmpty())null else{
                             val sx=page.width.toFloat()/bitmap.width;val sy=page.height.toFloat()/bitmap.height
