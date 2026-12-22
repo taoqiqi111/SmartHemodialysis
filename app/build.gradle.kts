@@ -12,8 +12,8 @@ android {
         applicationId = "cn.hemo.desk.online"
         minSdk = 37
         targetSdk = 37
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 125
-        versionName = "0.2.5-online-preview"
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 126
+        versionName = "0.2.6-online-preview"
     }
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -59,5 +59,6 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:translate:17.0.3")
     testImplementation("junit:junit:4.13.2")
 }
