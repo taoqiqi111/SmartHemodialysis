@@ -111,11 +111,13 @@ import androidx.compose.ui.platform.LocalContext
     Field("审核备注（仅记录，非正式医嘱）",plan.reviewNote,true){change(r.copy(medication=plan.copy(reviewNote=it)))}
     HorizontalDivider()
     PairReview(records,r)
+    ImportedDdiReview(records,r)
 }
 @Composable fun MedicationReviewPage(p:Patient,records:List<Record>,library:List<Record>){
     Banner("临床药学辅助工作台 · 仅供合成数据验证。规则逐对检查但覆盖有限，不自动开药、调量或停药。")
     CardArea{CandidateReview(p,records,library)}
     CardArea{PairReview(records)}
+    CardArea{ImportedDdiReview(records)}
     activeMedicationList(records).forEach{r->CardArea{
         Label(r.title,16,Ink,true)
         val review=reviewDose(p,r,records)

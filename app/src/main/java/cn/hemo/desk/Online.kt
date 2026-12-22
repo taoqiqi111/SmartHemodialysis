@@ -585,3 +585,66 @@ suspend fun Channel.rerankPublic(modelId:String,query:String,documents:List<Stri
     require(rows.isNotEmpty()&&rows.distinctBy{it.first}.size==rows.size){"重排序结果无效"}
     return rows.sortedByDescending{it.second}
 }
+
+
+// Public metadata search; no patient context is accepted or appended.
+data class RxProduct(val id:String,val name:String,val type:String)
+fun parseRxProducts(root:JsonObject):List<RxProduct>{
+    val group=root["drugGroup"] as? JsonObject?:return emptyList()
+    val rows=group["conceptGroup"] as? JsonArray?:return emptyList()
+    return rows.flatMap{g->
+        val obj=g as? JsonObject?:return@flatMap emptyList()
+        (obj["conceptProperties"] as? JsonArray).orEmpty().mapNotNull{p->
+            val c=p as? JsonObject?:return@mapNotNull null
+            val id=c.str("rxcui");val name=c.str("name")
+            if(!id.matches(Regex("[0-9]+"))||name.isBlank())null else RxProduct(id,name,c.str("tty").ifBlank{obj.str("tty")})
+        }
+    }.distinctBy{it.id}.take(100)
+}
+private fun publicName(raw:String):String{
+    val q=raw.trim()
+    require(q.length in 1..100&&q.matches(Regex("[a-zA-Z0-9 .()'/-]+"))){"请输入英文药品通用名、商品名或产品编号"}
+    return q
+}
+suspend fun rxProducts(query:String):List<RxProduct>{
+    val term=URLEncoder.encode(publicName(query),"UTF-8")
+    return parseRxProducts(http("https://rxnav.nlm.nih.gov/REST/drugs.json?name="+term))
+}
+data class PublicDrugLabel(val id:String,val setId:String,val version:String,val effective:String,val generic:String,val brand:String,val manufacturer:String,val ndc:String,val rxcui:String,val marketing:String,val sections:List<Pair<String,String>>){
+    val title get()=listOf(brand,generic).filter{it.isNotBlank()}.distinct().joinToString(" · ").ifBlank{"未提供药名"}
+    val source get()="https://api.fda.gov/drug/label.json?search=id:"+URLEncoder.encode(id,"UTF-8")
+    fun toRecord():Record{
+        val text=buildString{
+            appendLine("美国 openFDA 企业提交标签 · 非国内批准说明书")
+            appendLine("ID "+id+" · SETID "+setId+" · 版本 "+version+" · 生效 "+effective)
+            sections.forEach{(k,v)->appendLine("【"+k+"】");appendLine(v);appendLine()}
+        }
+        return Record(id="fda-"+id,owner="",kind="资料",title=title,group="说明书",source=source,notes=text,documentInfo=DocumentInfo(format="openFDA",completeness="API返回章节，原始版待核验",version=version+" / "+effective,manufacturer=manufacturer,product=generic))
+    }
+}
+private val drugSections=linkedMapOf("description" to "药品描述","boxed_warning" to "黑框警告","indications_and_usage" to "适应证","dosage_and_administration" to "用法用量","dosage_forms_and_strengths" to "剂型规格","contraindications" to "禁忌","warnings_and_cautions" to "警告与注意","warnings" to "警告","precautions" to "注意事项","adverse_reactions" to "不良反应","drug_interactions" to "药物相互作用","use_in_specific_populations" to "特殊人群","renal_impairment" to "肾功能损害","hepatic_impairment" to "肝功能损害","pregnancy" to "妊娠","geriatric_use" to "老年用药","pediatric_use" to "儿童用药","clinical_pharmacology" to "临床药理","mechanism_of_action" to "作用机制","pharmacodynamics" to "药效学","pharmacokinetics" to "药代动力学","overdosage" to "过量","how_supplied" to "供应规格","storage_and_handling" to "贮藏","patient_counseling_information" to "患者指导")
+fun parsePublicDrugLabels(data:JsonObject):List<PublicDrugLabel>{
+    return (data["results"] as? JsonArray).orEmpty().mapNotNull{item->
+        val o=item as? JsonObject?:return@mapNotNull null
+        val id=o.str("id")
+        if(!id.matches(Regex("[a-zA-Z0-9-]{8,100}")))return@mapNotNull null
+        val f=o["openfda"] as? JsonObject
+        val sections=drugSections.mapNotNull{(key,name)->
+            val body=o.strArr(key)
+            if(body.isBlank())null else name to body
+        }
+        PublicDrugLabel(id,o.str("set_id"),o.str("version"),o.str("effective_time"),f?.strArr("generic_name").orEmpty(),f?.strArr("brand_name").orEmpty(),f?.strArr("manufacturer_name").orEmpty(),f?.strArr("product_ndc").orEmpty(),f?.strArr("rxcui").orEmpty(),f?.strArr("marketing_category").orEmpty(),sections)
+    }
+}
+suspend fun publicDrugLabels(query:String,kind:String,offset:Int):List<PublicDrugLabel>{
+    require(offset in 0..1000)
+    val q=publicName(query)
+    val field=when(kind){
+        "NDC"->{require(q.matches(Regex("[0-9-]+"))); "openfda.product_ndc:\""+q+"\""}
+        "RxCUI"->{require(q.matches(Regex("[0-9]+"))); "openfda.rxcui:\""+q+"\""}
+        else->"(openfda.generic_name:\""+q+"\" OR openfda.brand_name:\""+q+"\")"
+    }
+    val url="https://api.fda.gov/drug/label.json?search="+URLEncoder.encode(field,"UTF-8")+"&limit=10&skip="+offset+"&sort=effective_time:desc"
+    return try{parsePublicDrugLabels(Json.parseToJsonElement(httpText(url,maxBytes=12_000_000)).jsonObject)}
+    catch(e:OnlineError){if(e.message?.startsWith("HTTP 404")==true)emptyList() else throw e}
+}

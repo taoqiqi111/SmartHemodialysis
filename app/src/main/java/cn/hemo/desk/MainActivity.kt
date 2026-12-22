@@ -115,7 +115,11 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     }
                     "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
                     "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")})
-                    "智能用药审核"->if(p!=null)MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})
+                    "智能用药审核"->if(p!=null){
+                        ButtonBar("公共药品数据中心",Icons.Outlined.Medication){push("公共药品数据库")}
+                        MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})
+                    }
+                    "公共药品数据库"->DrugDatabaseScreen{r->runCatching{d.save(r)}.onSuccess{new->vm.write(new){notify("已收藏待审核标签")}}.onFailure{notify(it.message.orEmpty())}}
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         vm.write(d.save(change)){back()}
                     })
@@ -156,6 +160,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "公开文献语义检索"->PublicRetrieval(d,::open)
                     "加密备份"->BackupScreen(vm,d)
                     "知识库"->{
+                        ButtonBar("公共药品数据库 / 相互作用库",Icons.Outlined.Medication){push("公共药品数据库")}
                         ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}
                         ButtonBar("公开文献语义检索",Icons.Outlined.Search){push("公开文献语义检索")}
                         var q by remember{mutableStateOf("")}
