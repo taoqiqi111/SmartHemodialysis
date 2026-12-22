@@ -75,7 +75,7 @@ import kotlinx.coroutines.Job
     if(tab=="联网药品库"){
         CardArea{
             Choices(listOf("药名","NDC","RxCUI"),kind){if(!busy){kind=it;offset=0;results=emptyList();concepts=emptyList()}}
-            Field("英文通用名、商品名或产品编号",input){if(!busy){input=it;offset=0;results=emptyList();concepts=emptyList()}}
+            Field("通用名、商品名或产品编号（支持已知中文别名）",input){if(!busy){input=it;offset=0;results=emptyList();concepts=emptyList()}}
             Label("仅检索美国公开药品标识，禁止输入姓名或病历。",12,Muted)
             Button(onClick={run{offset=0;results=publicDrugLabels(input,kind,offset);status=if(results.isEmpty())"没有匹配标签" else "已读取 "+results.size+" 条标签"}},enabled=!busy&&input.isNotBlank()){Text("查询 openFDA 标签")}
             if(kind=="药名")OutlinedButton(onClick={run{concepts=rxProducts(input);status="RxNorm 返回 "+concepts.size+" 条产品概念"}},enabled=!busy&&input.isNotBlank()){Text("查询 RxNorm 产品及复方")}
@@ -106,7 +106,7 @@ import kotlinx.coroutines.Job
             Label("数据许可 CC BY-NC-SA 4.0；仅限符合许可的个人非商业信息或研究用途。公开文件的实际覆盖与论文统计可能不同。",13,Muted)
             PublicSourceLink("许可及免责声明",DDI_LICENSE)
             PublicSourceLink("官方 CSV 下载页面",DDI_HOME+"download/")
-            PublicSourceLink("数据来源论文（2025）","https://doi.org/10.1093/nar/gkae885")
+            PublicSourceLink("数据来源论文（2025）","https://doi.org/10.1093/nar/gkae726")
             stats?.let{s->
                 Label("实际入库："+s.drugs+" 个药物 ID · "+s.pairs+" 个去重配对 · "+s.findings+" 条配对等级",14,Ocean,true)
                 Label("来源文件 "+s.files.size+"/8",13,Muted)

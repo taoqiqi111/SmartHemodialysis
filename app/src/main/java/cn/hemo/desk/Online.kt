@@ -602,7 +602,7 @@ fun parseRxProducts(root:JsonObject):List<RxProduct>{
     }.distinctBy{it.id}.take(100)
 }
 private fun publicName(raw:String):String{
-    val q=raw.trim()
+    val q=identifyDrug(raw)?.id?:raw.trim()
     require(q.length in 1..100&&q.matches(Regex("[a-zA-Z0-9 .()'/-]+"))){"请输入英文药品通用名、商品名或产品编号"}
     return q
 }

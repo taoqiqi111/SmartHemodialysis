@@ -161,6 +161,7 @@ fun ddiLookupName(r:Record):String{
     // For unfamiliar products, require an explicitly entered generic ingredient; no fuzzy/brand inference.
     val recognized=identifyMedication(r)
     if(recognized!=null)return recognized.id
+    if(identifyDrug(r.title)!=null||identifyDrug(r.medication.ingredient)!=null)return ""
     return r.medication.ingredient.trim().takeIf{it.isNotBlank()&&it.all{c->c.code<128}}.orEmpty()
 }
 suspend fun lookupDdi(ctx:Context,records:List<Record>,candidate:Record?=null):List<DdiPairResult> = withContext(Dispatchers.IO){

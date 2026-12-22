@@ -36,6 +36,7 @@ class PublicDrugDataTest{
         val x=Record(owner="P",kind="用药",title="立普妥")
         assertEquals("atorvastatin",ddiLookupName(x))
         assertEquals("",ddiLookupName(x.copy(title="不明商品名")))
+        assertEquals("",ddiLookupName(x.copy(medication=MedicationPlan(ingredient="cinacalcet"))))
         assertEquals("example",ddiLookupName(x.copy(title="不明商品名",medication=MedicationPlan(ingredient="example"))))
     }
 }
