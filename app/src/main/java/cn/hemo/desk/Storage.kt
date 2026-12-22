@@ -52,6 +52,7 @@ class DeskModel(app:Application):AndroidViewModel(app) {
     var error by mutableStateOf("")
     var busy by mutableStateOf(false)
         private set
+    val onlineSession=OnlineSession()
     init {
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) {read("state")?.let{Json.decodeFromString<Desk>(it.decodeToString())}?:Desk()} }

@@ -21,9 +21,22 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 
-private class RequestState(private val scope:CoroutineScope){
-    var job by mutableStateOf<Job?>(null)
+class OnlineSession{
+    var mode by mutableStateOf("医学检索")
+    var query by mutableStateOf("")
+    var oaOnly by mutableStateOf(true)
+    var question by mutableStateOf("")
+    var results by mutableStateOf(emptyList<PaperEntry>())
+    var translatedTitles by mutableStateOf(emptyMap<String,String>())
     var message by mutableStateOf("")
+    var response by mutableStateOf("")
+}
+private class RequestState(private val scope:CoroutineScope,private val onMessage:((String)->Unit)?=null){
+    var job by mutableStateOf<Job?>(null)
+    private var messageState by mutableStateOf("")
+    var message:String
+        get()=messageState
+        set(value){messageState=value;onMessage?.invoke(value)}
     fun run(task:suspend ()->Unit){
         if(job!=null)return
         message=""
@@ -102,19 +115,12 @@ private class RequestState(private val scope:CoroutineScope){
     }
 }
 
-@Composable fun OnlinePage(d:Desk,setup:()->Unit,collect:(Record)->Unit){
+@Composable fun OnlinePage(d:Desk,session:OnlineSession,setup:()->Unit,collect:(Record)->Unit){
     val scope=rememberCoroutineScope()
-    val req=remember{RequestState(scope)}
+    val req=remember(session){RequestState(scope){msg->session.message=msg}.apply{message=session.message}}
     val ctx=LocalContext.current
-    var mode by remember{mutableStateOf("医学检索")}
-    var query by remember{mutableStateOf("")}
-    var oaOnly by remember{mutableStateOf(true)}
-    var question by remember{mutableStateOf("")}
-    var results by remember{mutableStateOf(emptyList<PaperEntry>())}
-    var translatedTitles by remember{mutableStateOf(emptyMap<String,String>())}
     var activePaper by remember{mutableStateOf<PaperEntry?>(null)}
     var activeFullText by remember{mutableStateOf<PaperFullText?>(null)}
-    var response by remember{mutableStateOf("")}
     var approval by remember{mutableStateOf(false)}
     val cfg=d.connections[d.activeChannel]
     val ready=req.job==null
@@ -142,36 +148,38 @@ private class RequestState(private val scope:CoroutineScope){
             notes=if(header.isNotBlank()) header+"\n\n"+body else body
         )
     }
-    Choices(listOf("医学检索","在线问答"),mode){if(ready){mode=it;req.message=""}}
-    if(mode=="医学检索"){
+    Choices(listOf("医学检索","在线问答"),session.mode){if(ready){session.mode=it;req.message=""}}
+    if(session.mode=="医学检索"){
         CardArea{
             Label("Europe PMC 文献检索",18,bold=true)
             Label("无需密钥。默认仅检索开放获取文献（含 medRxiv 预印本），支持应用内直接阅读全文。请勿输入个人病历。",14,Muted)
-            Field("例如 hemodialysis anemia",query){if(ready){query=it;results=emptyList();req.message=""}}
-            Choices(listOf("hemodialysis","CKD-MBD","dialysis hypotension"),query){if(ready){query=it;results=emptyList();req.message=""}}
+            Field("例如 hemodialysis anemia",session.query){if(ready){session.query=it;session.results=emptyList();session.translatedTitles=emptyMap();req.message=""}}
+            Choices(listOf("hemodialysis","CKD-MBD","dialysis hypotension"),session.query){if(ready){session.query=it;session.results=emptyList();session.translatedTitles=emptyMap();req.message=""}}
             FilterChip(
-                selected=oaOnly,
-                onClick={if(ready)oaOnly=!oaOnly},
-                label={Text(if(oaOnly)"仅看免费全文（OA）" else "显示全部文献（含收费题录）")},
-                leadingIcon={Icon(if(oaOnly)Icons.Outlined.LockOpen else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
+                selected=session.oaOnly,
+                onClick={if(ready)session.oaOnly=!session.oaOnly},
+                label={Text(if(session.oaOnly)"仅看免费全文（OA）" else "显示全部文献（含收费题录）")},
+                leadingIcon={Icon(if(session.oaOnly)Icons.Outlined.LockOpen else Icons.Outlined.FilterList,null,Modifier.size(18.dp))},
                 shape=RoundedCornerShape(14.dp),
                 colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Teal,selectedLabelColor=White)
             )
             if(ready)ButtonBar("检索 Europe PMC",Icons.Outlined.Search){
-                if(query.isBlank())req.message="请填写检索词" else req.run{
-                    results=emptyList()
-                    translatedTitles=emptyMap()
-                    results=papers(query,oaOnly)
-                    val oaCount=results.count{it.canReadFullText}
-                    req.message=if(results.isEmpty())"暂无匹配结果" else "已获取 ${results.size} 条文献，其中 $oaCount 篇可直接阅读原文"
+                if(session.query.isBlank())req.message="请填写检索词" else req.run{
+                    session.results=emptyList()
+                    session.translatedTitles=emptyMap()
+                    val found=papers(session.query,session.oaOnly)
+                    session.results=found
+                    val oaCount=found.count{it.canReadFullText}
+                    req.message=if(found.isEmpty())"暂无匹配结果" else "已获取 ${found.size} 条文献，其中 $oaCount 篇可直接阅读原文"
                 }
             }
-            if(results.isNotEmpty()&&ready){
+            if(session.results.isNotEmpty()&&ready){
                 OutlinedButton(
                     onClick={req.run{
                         req.message="正在调用 Google 翻译全部标题…"
-                        translatedTitles=translateTitles(results)
-                        req.message="已翻译 ${translatedTitles.size} 条标题（Google 翻译）"
+                        val map=translateTitles(session.results)
+                        session.translatedTitles=map
+                        req.message="已翻译 ${map.size} 条标题（Google 翻译）"
                     }},
                     shape=RoundedCornerShape(12.dp),
                     contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp)
@@ -183,8 +191,8 @@ private class RequestState(private val scope:CoroutineScope){
             }
             req.StatusView()
         }
-        results.forEach{item->
-            val titleZh=translatedTitles[item.link]
+        session.results.forEach{item->
+            val titleZh=session.translatedTitles[item.link]
             CardArea{
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
                     Pill(item.badge)
@@ -214,7 +222,7 @@ private class RequestState(private val scope:CoroutineScope){
                     TextButton(onClick={
                         if(ready)req.run{
                             val zh=translateText(item.title)
-                            translatedTitles=translatedTitles+(item.link to zh)
+                            session.translatedTitles=session.translatedTitles+(item.link to zh)
                             req.message="标题已翻译"
                         }
                     },enabled=ready,contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Text(if(titleZh.isNullOrBlank())"翻译" else "重译")}
@@ -239,18 +247,18 @@ private class RequestState(private val scope:CoroutineScope){
     }else{
         CardArea{
             Item(if(cfg==null)"配置 AI 接口" else d.activeChannel+" · "+cfg.model,"切换或测试 API",Icons.Outlined.Settings){if(ready)setup()}
-            Field("输入公开医学知识问题",question,true){if(ready){question=it.take(3000);response="";req.message=""}}
+            Field("输入公开医学知识问题",session.question,true){if(ready){session.question=it.take(3000);session.response="";req.message=""}}
             if(cfg!=null&&ready)ButtonBar("预览并发送",Icons.Outlined.Send){
-                if(question.isBlank())req.message="请输入问题" else approval=true
+                if(session.question.isBlank())req.message="请输入问题" else approval=true
             }
             req.StatusView()
         }
         if(approval&&cfg!=null)AlertDialog(onDismissRequest={approval=false},title={Text("确认联网问答")},text={
-            Text("发送至 ${cfg.base}\n模型 ${cfg.model}\n\n${question.take(260)}${if(question.length>260)"…" else ""}\n\n将发送完整输入。请确认不含任何个人资料，调用可能计费。")
-        },confirmButton={TextButton({approval=false;req.run{response="";response=cfg.request(question)}}){Text("确认发送")}},dismissButton={TextButton({approval=false}){Text("取消")}})
-        if(response.isNotEmpty())CardArea{
+            Text("发送至 ${cfg.base}\n模型 ${cfg.model}\n\n${session.question.take(260)}${if(session.question.length>260)"…" else ""}\n\n将发送完整输入。请确认不含任何个人资料，调用可能计费。")
+        },confirmButton={TextButton({approval=false;req.run{session.response="";session.response=cfg.request(session.question)}}){Text("确认发送")}},dismissButton={TextButton({approval=false}){Text("取消")}})
+        if(session.response.isNotEmpty())CardArea{
             Pill("模型回答 · 证据未核验",Peach)
-            SelectionContainer{Label(response,15)}
+            SelectionContainer{Label(session.response,15)}
             Label("不用于诊疗、处方或剂量判断。",13,Muted)
         }
     }

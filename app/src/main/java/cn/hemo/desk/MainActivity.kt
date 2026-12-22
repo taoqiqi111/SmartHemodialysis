@@ -147,7 +147,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         else CardArea{records.forEach{r->TaskRow(d,r){open(r)}}}
                         ButtonBar("添加复查",Icons.Outlined.Add){nav("复查")}
                     }
-                    "AI 助手"->OnlinePage(d,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
+                    "AI 助手"->OnlinePage(d,vm.onlineSession,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
                     "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
                     "知识库"->{
                         ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
