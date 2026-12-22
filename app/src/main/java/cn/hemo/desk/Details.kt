@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 @Composable fun Details(p:Patient,all:List<Record>,add:(String)->Unit,open:(Record)->Unit){
     var tab by remember{mutableStateOf("化验")}
     val ctx=LocalContext.current
-    val alerts=remember(all){evaluateMedicationSafety(all)}
+    val alerts=remember(all){evaluateMedicationSafety(all.filter{it.kind!="化验"||it.labMetadata.verified})}
     CardArea{
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             Glyph(Icons.Outlined.Person,Teal,50)
@@ -72,10 +72,10 @@ import kotlinx.coroutines.launch
     }
     ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
     ButtonBar("打印临床管理摘要",Icons.Outlined.Print){printClinicalSummary(ctx,p,all)}
-    Choices(listOf("长期总结","通路管理","报告中心","时间轴")+kinds,tab){tab=it}
+    Choices(listOf("长期总结","通路管理","报告中心","时间轴",CASE_RECORD)+kinds,tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
-    if(tab !in listOf("时间轴","长期总结","通路管理","报告中心"))ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
+    if(tab !in listOf("时间轴","长期总结","通路管理","报告中心",CASE_RECORD))ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="透析"){
         DialysisTrendCard(list)
         val sessions=list.filter{it.treatmentSession!=null}
@@ -309,6 +309,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}
         bytes?.let{Picture(it)}
     }
+    if(r.kind==CASE_RECORD&&r.group==CASE_PENDING)CaseReviewControls(r,r.owner,save)
     if(r.kind=="复查"||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
     OutlinedButton(edit,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("编辑记录")}
 }

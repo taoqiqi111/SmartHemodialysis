@@ -158,7 +158,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}.onFailure{notify(it.message.orEmpty())}
                     }
                     "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
-                    "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")}){r->runCatching{d.save(r)}.onSuccess{vm.write(it){notify("循证学习记录已归档")}}.onFailure{notify(it.message.orEmpty())}}
+                    "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")},{r->runCatching{d.save(r)}.onSuccess{vm.write(it){notify("患者分析/审核记录已保存")}}.onFailure{notify(it.message.orEmpty())}},{push("任务模型配置")})
                     "智能用药审核"->if(p!=null){
                         ButtonBar("公共药品数据中心",Icons.Outlined.Medication){push("公共药品数据库")}
                         P1PatientPanel(d,p,::open)
