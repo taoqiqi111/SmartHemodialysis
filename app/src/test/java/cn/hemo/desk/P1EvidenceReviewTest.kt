@@ -43,4 +43,23 @@ class P1EvidenceReviewTest {
         val archived=public.copy(id="archived",done=true)
         assertEquals(listOf(public.id),p1LocalSources(listOf(p,public,archived),"腹痛").map{it.recordId}.distinct())
     }
+
+    @Test fun rejectsProductIdentifierConflict(){
+        val med=Record(owner="A",kind="用药",title="合成",medication=MedicationPlan(approvalNumber="TEST-01"))
+        val doc=Record(owner="",kind="资料",title="合成说明书",documentInfo=DocumentInfo(approvalNumber="TEST-02"))
+        assertTrue(p1LabelMatch(med,doc).contains("冲突"))
+        assertTrue(p1LabelMatch(med,doc.copy(documentInfo=DocumentInfo(approvalNumber="TEST-01"))).contains("相符"))
+    }
+    @Test fun fingerprintChangesWithVersionOrText(){
+        assertNotEquals(p1EvidenceFingerprint(src),p1EvidenceFingerprint(src.copy(version="2")))
+        assertNotEquals(p1EvidenceFingerprint(src),p1EvidenceFingerprint(src.copy(text=src.text+" updated")))
+    }
+    @Test fun temporalAssociationIsPatientScoped(){
+        val symptom=Record(owner="A",kind="症状",title="合成",date="2026-01-10")
+        val same=Record(owner="A",kind="化验",title="合成",date="2026-01-12",labMetadata=LabMetadata(verified=true))
+        val other=same.copy(id="other",owner="B")
+        val stale=same.copy(id="stale",date="2025-12-01")
+        val unverified=same.copy(id="unverified",labMetadata=LabMetadata(verified=false))
+        assertEquals(listOf(same.id),p1TemporalContext(listOf(same,other,stale,unverified),symptom).nearbyLabs.map{it.id})
+    }
 }

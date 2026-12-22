@@ -133,3 +133,50 @@ fun p1PatientReview(d:Desk,p:Patient,on:LocalDate=LocalDate.now()):P1PatientRevi
     return P1PatientReview(groups,records.count{it.kind=="化验"&&!it.labMetadata.verified},meds,pairFindings(valid),
         valid.filter{it.kind=="症状"},valid.filter{it.kind=="透析"},records.filter{it.kind=="复查"&&!it.done},gaps)
 }
+
+data class P1RankedSource(val source:P1Source,val score:Double)
+/** Only caller-confirmed public snippets; no patient context enters this function. */
+suspend fun p1HybridRank(cfg:Channel,query:String,sources:List<P1Source>,embedding:String,rerank:String):List<P1RankedSource>{
+    require(cfg.base.startsWith("https://",true)&&query.isNotBlank()&&query.length<=500)
+    require(sources.size in 1..12&&sources.map{it.id}.distinct().size==sources.size)
+    require(sources.all{it.text.isNotBlank()&&it.text.length<=3500}&&embedding.isNotBlank())
+    val vectors=cfg.embedPublic(embedding,listOf(query)+sources.map{it.text})
+    require(vectors.size==sources.size+1)
+    val ranked=sources.indices.map{i->P1RankedSource(sources[i],cosineScore(vectors[0],vectors[i+1]))}.sortedByDescending{it.score}
+    if(rerank.isBlank())return ranked
+    val result=cfg.rerankPublic(rerank,query,ranked.map{it.source.text})
+    require(result.isNotEmpty()&&result.size<=ranked.size&&result.map{it.first}.distinct().size==result.size&&result.all{it.first in ranked.indices&&it.second.isFinite()})
+    return result.map{(i,score)->P1RankedSource(ranked[i].source,score)}
+}
+
+fun p1EvidenceFingerprint(source:P1Source):String =
+    java.security.MessageDigest.getInstance("SHA-256")
+        .digest(listOf(source.title,source.source,source.date,source.version,source.text).joinToString("\u0000").toByteArray(Charsets.UTF_8))
+        .joinToString(""){"%02x".format(it.toInt() and 255)}
+
+/** Exact identifiers are stronger than a name match; disagreement always wins. */
+fun p1LabelMatch(med:Record,doc:Record):String{
+    val p=med.medication;val info=doc.documentInfo
+    val expectedApproval=p.approvalNumber.trim().ifBlank{p.composition?.approvalNumber.orEmpty().trim()}
+    val expectedBarcode=p.barcode.trim().ifBlank{p.composition?.barcode.orEmpty().trim()}
+    val manufacturer=p.composition?.manufacturer.orEmpty().trim()
+    val checks=listOf(expectedApproval to info.approvalNumber.trim(),expectedBarcode to info.barcode.trim(),manufacturer to info.manufacturer.trim())
+        .filter{it.first.isNotBlank()&&it.second.isNotBlank()}
+    if(checks.any{!it.first.equals(it.second,true)})return "产品标识冲突，禁止作为匹配依据"
+    val strong=(expectedApproval.isNotBlank()&&expectedApproval.equals(info.approvalNumber.trim(),true))||
+        (expectedBarcode.isNotBlank()&&expectedBarcode==info.barcode.trim())
+    return if(strong)"产品标识相符，仍需核验规格、地区与版本" else "成分候选，产品身份未确认"
+}
+
+data class P1TemporalContext(val symptom:Record,val nearbyLabs:List<Record>,val sameDaySessions:List<Record>,val nearbyMedChanges:List<Record>,val pending:List<Record>)
+fun p1TemporalContext(records:List<Record>,symptom:Record):P1TemporalContext{
+    require(symptom.kind=="症状"&&symptom.owner.isNotBlank())
+    val date=LocalDate.parse(symptom.date)
+    val own=records.filter{it.owner==symptom.owner}
+    fun distance(r:Record)=runCatching{kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(date,LocalDate.parse(r.date)))}.getOrDefault(Long.MAX_VALUE)
+    return P1TemporalContext(symptom,
+        own.filter{it.kind=="化验"&&it.labMetadata.verified&&distance(it)<=7}.sortedBy{distance(it)}.take(8),
+        own.filter{it.kind=="透析"&&it.date==symptom.date},
+        own.filter{it.kind=="用药"&&distance(it)<=14}.sortedBy{distance(it)}.take(12),
+        own.filter{it.kind=="复查"&&!it.done}.sortedBy{it.date}.take(12))
+}

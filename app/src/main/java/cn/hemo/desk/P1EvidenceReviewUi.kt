@@ -18,13 +18,16 @@ import kotlinx.coroutines.launch
     var selected by remember{mutableStateOf(emptySet<String>())}
     var consent by remember{mutableStateOf(false)}
     var answer by remember{mutableStateOf<P1Answer?>(null)}
+    var embedding by remember{mutableStateOf("BAAI/bge-m3")}
+    var rerank by remember{mutableStateOf("BAAI/bge-reranker-v2-m3")}
+    var ranking by remember{mutableStateOf(emptyList<P1RankedSource>())}
     var status by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
     val cfg=d.connections[d.activeChannel]
     val chosen=sources.filter{it.id in selected}
-    fun reset(){sources=emptyList();entries=emptyList();selected=emptySet();consent=false;answer=null;status=""}
+    fun reset(){sources=emptyList();entries=emptyList();selected=emptySet();consent=false;answer=null;ranking=emptyList();status=""}
     CardArea{
         Label("公开医学循证 RAG",18,Ink,true)
         Label("独立公开问题；不自动读取或外发患者档案。文献类型、证据等级与适用性需人工核验。",13,Muted)
@@ -49,7 +52,7 @@ import kotlinx.coroutines.launch
         CardArea{
             Label(p.title,14,Ink,true)
             OutlinedButton(onClick={
-                busy=true;selected=emptySet();consent=false;answer=null
+                busy=true;selected=emptySet();consent=false;answer=null;ranking=emptyList()
                 scope.launch{
                     try{
                         val full=p1FullTextSources(p,fetchFullText(p.pmcid))
@@ -63,10 +66,11 @@ import kotlinx.coroutines.launch
     }
     sources.forEach{s->CardArea{
         Row{Checkbox(s.id in selected,{on->
-            if(!busy&&(s.id in selected||selected.size<12)){selected=if(on)selected+s.id else selected-s.id;consent=false;answer=null}
+            if(!busy&&(s.id in selected||selected.size<12)){selected=if(on)selected+s.id else selected-s.id;consent=false;answer=null;ranking=emptyList()}
         },enabled=!busy);Label(s.id+" · "+s.title,14,Ink,true)}
         Label(s.date+" · "+s.source+" · 版本 "+s.version.ifBlank{"未记录"},12,Muted)
         SelectionContainer{Label(s.text,13)}
+        Label("原文快照 SHA-256："+p1EvidenceFingerprint(s),12,Muted)
         val record=d.records.firstOrNull{it.id==s.recordId&&it.owner.isBlank()&&it.kind=="资料"}
         if(record!=null)OutlinedButton({open(record)}){Text("打开本地原文")}
         else if(s.source.startsWith("https://pubmed.ncbi.nlm.nih.gov/")||s.source.startsWith("https://europepmc.org/articles/"))
@@ -75,9 +79,24 @@ import kotlinx.coroutines.launch
     if(chosen.isNotEmpty())CardArea{
         Label("发送前核对："+chosen.size+" 个片段（最多12）",14,Ink,true)
         Row{Checkbox(consent,{if(!busy)consent=it});Label("已复核全部发送内容、目标接口及费用；无患者信息",13)}
+        val vectorCfg=d.connections["硅基流动"]
+        Field("向量模型",embedding){if(!busy){embedding=it;ranking=emptyList();consent=false}}
+        Field("重排序模型（可空）",rerank){if(!busy){rerank=it;ranking=emptyList();consent=false}}
+        Label("向量检索目标："+(vectorCfg?.base?:"未配置"),12,Muted)
+        OutlinedButton(onClick={
+            val target=vectorCfg?:return@OutlinedButton
+            val frozen=chosen.toList();val q=snapshot
+            busy=true;answer=null;ranking=emptyList()
+            scope.launch{
+                try{ranking=p1HybridRank(target,q,frozen,embedding.trim(),rerank.trim());status="语义排序完成；相关性不是证据等级"}
+                catch(e:CancellationException){throw e}catch(e:Exception){status=explain(e)}
+                finally{busy=false;consent=false}
+            }
+        },enabled=!busy&&consent&&vectorCfg!=null&&vectorCfg.base.startsWith("https://",true)&&embedding.isNotBlank()){Text("向量检索并重排序所选片段")}
+        ranking.forEach{r->Label(r.source.id+" · 相关性 "+r.score,12,Muted)}
         Button(onClick={
             val target=cfg?:return@Button
-            val frozen=chosen.toList();val q=snapshot
+            val frozen=ranking.takeIf{it.isNotEmpty()}?.map{it.source}?:chosen.toList();val q=snapshot
             busy=true;answer=null;status=""
             scope.launch{
                 try{answer=p1ValidateAnswer(target.request(p1RagPrompt(q,frozen)),frozen);status="引用 ID 与逐字引文已校验；不代表医学推论已核验"}
@@ -128,10 +147,12 @@ import kotlinx.coroutines.launch
             m.dose.source?.let{Label("剂量对照来源："+it.name+" · "+it.section+" · "+it.url,12,Muted)}
             m.labels.take(5).forEach{r->
                 Label("说明书："+r.title+" · 版本 "+r.documentInfo.version.ifBlank{"未记录"}+" · "+r.documentInfo.completeness,13)
+                Label(p1LabelMatch(m.record,r),12,Muted)
                 OutlinedButton({open(r)}){Text("核对原说明书")}
             }
             OutlinedButton({open(m.record)}){Text("查看用药记录")}
         }}
+        CardArea{ImportedDdiReview(d.forPerson(p.id))}
         CardArea{
             Label("用药配对与规则覆盖",16,Ink,true)
             review.pairs.take(50).forEach{pair->
@@ -139,6 +160,17 @@ import kotlinx.coroutines.launch
                 pair.rules.forEach{rule->Label(rule.code+" · "+rule.mechanism+" · "+rule.source.name+" · "+rule.source.section+" · "+rule.source.url,12,Muted)}
             }
             Label("规则未覆盖不代表无相互作用。未自动开立、停用或调整任何药物。",13,Muted)
+        }
+        review.symptoms.take(12).forEach{symptom->
+            val t=p1TemporalContext(d.forPerson(p.id),symptom)
+            CardArea{
+                Label("事件关联："+symptom.title+" · "+symptom.date,15,Ink,true)
+                Label("时间邻近仅供复核，不代表药物不良反应或病因。",12,Muted)
+                (t.sameDaySessions+t.nearbyLabs+t.nearbyMedChanges+t.pending).distinctBy{it.id}.forEach{r->
+                    Label(r.date+" · "+r.kind+" · "+r.title,13)
+                    OutlinedButton({open(r)}){Text("查看关联原始记录")}
+                }
+            }
         }
         CardArea{
             Label("症状、透析事件与复查时间线",16,Ink,true)
