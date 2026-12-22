@@ -508,7 +508,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
         )
     }
-    if(showLabGuide) LabGuideDialog(onDismiss={showLabGuide=false})
+    if(showLabGuide) TextbookLabDialog(onDismiss={showLabGuide=false})
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{
