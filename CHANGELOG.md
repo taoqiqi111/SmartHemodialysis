@@ -1,5 +1,11 @@
 # 版本记录
 
+## 0.3.0-dev.6（P0 构建修正）
+- 更新 ONNX Runtime Android 至 1.32.0，继续执行 16KB ELF/ZIP 对齐验证。
+- 修正 HTTP 安全策略对应的旧单元测试；批量 OCR 无法重建表格时保留原始识别文本供人工整理。
+- 移除默认禁止截图标志，保留数据文件加密及外部 PDF 明文风险确认。
+
+
 ## 0.3.0-dev.5（P0 集成与安全收尾）
 - 正式集成 PaddleOCR Android 推理源码、PP-OCRv6-small、ONNX Runtime Android 及 OpenCV；模型首次下载约31.2MB，固定版本、SHA-256 校验、本地推理，失败回退 ML Kit。
 - 增加批量患者表格 OCR 进度、OCR 模型管理及合成自检；化验单和患者表格统一使用 PaddleOCR 优先识别。

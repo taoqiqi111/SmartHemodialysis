@@ -51,7 +51,7 @@ internal fun appendRoster(d:Desk,hospital:String,rows:List<RosterRow>):Desk{
             else{busy=true;scope.launch{
                 try{
                     pages=uris.map{scan(ctx,it,rosterTable=true,onProgress={progressText=it})}
-                    raw=pages.joinToString("\n"){it.raw}
+                    raw=pages.joinToString("\n"){it.raw.ifBlank{it.originalRaw}}
                     rows=emptyList();selected=emptySet();verified=false
                     status=pages.map{it.error}.filter{it.isNotBlank()}.joinToString("；").ifBlank{"请逐行核对并修正 OCR 文本后解析"}
                     progressText=""

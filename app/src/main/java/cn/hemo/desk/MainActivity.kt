@@ -25,7 +25,6 @@ class MainActivity:ComponentActivity(){
         super.onCreate(savedInstanceState)
         SecureDocuments.initialize(applicationContext)
         TranslationArchive.initialize(applicationContext)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         runCatching{android.webkit.WebView.enableSlowWholeDocumentDraw()}
         enableEdgeToEdge()
         // Camera capture uses an app-private temporary file until the result comes back.
