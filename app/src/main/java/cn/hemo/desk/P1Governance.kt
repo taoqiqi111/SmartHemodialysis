@@ -67,3 +67,16 @@ fun p1ParseIndependentReview(raw:String,answer:P1Answer,sources:List<P1Source>):
     require(checks.map{it.sourceId}.sorted()==sources.map{it.id}.sorted())
     return P1IndependentReview(claims,checks)
 }
+
+fun p1RuleReviewStatus(r:Record,library:List<Record>,on:LocalDate=LocalDate.now()):String{
+    if(r.group!=P1_RULE_GROUP||r.done)return "已归档或非审核记录"
+    fun field(prefix:String)=r.notes.lineSequence().firstOrNull{it.startsWith(prefix)}?.removePrefix(prefix).orEmpty()
+    val id=field("来源记录：")
+    val source=library.firstOrNull{it.id==id&&it.owner.isBlank()&&it.kind=="资料"&&it.group=="说明书"&&!it.done}
+        ?:return "原说明书已失效，重新审核"
+    if(source.documentInfo.version!=r.documentInfo.version||source.source!=r.source)return "说明书来源或版本变化，重新审核"
+    val excerpt=r.notes.substringAfter("原文摘录：","").substringBefore("\n审核理由/适用人群/地区/局限：","")
+    if(excerpt.isBlank()||!source.notes.contains(excerpt))return "原文内容变化，重新审核"
+    val due=runCatching{LocalDate.parse(field("下次复核："))}.getOrNull()?:return "缺少有效复核日期"
+    return if(due<on)"审核已逾期" else if(due==on)"今日复核" else "人工登记有效期内；不自动执行"
+}

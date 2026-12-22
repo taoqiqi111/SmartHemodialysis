@@ -37,4 +37,11 @@ class P1GovernanceTest{
         assertTrue(runCatching{p1BuildRuleReview("合成","监测",label,"not present in source","审核员","测试","2026-02-01","2026-01-01")}.isFailure)
         assertTrue(runCatching{p1BuildRuleReview("合成","监测",label.copy(documentInfo=DocumentInfo()),"synthetic public source","审核员","测试","2026-02-01","2026-01-01")}.isFailure)
     }
+
+    @Test fun ruleReviewExpiresAndDetectsChangedVersion(){
+        val label=record.copy(group="说明书")
+        val r=p1BuildRuleReview("合成","监测",label,"synthetic public source","审核员","合成测试","2026-02-01","2026-01-01")
+        assertEquals("审核已逾期",p1RuleReviewStatus(r,listOf(label),java.time.LocalDate.parse("2026-02-02")))
+        assertTrue(p1RuleReviewStatus(r,listOf(label.copy(documentInfo=DocumentInfo(version="v2")))).contains("版本变化"))
+    }
 }

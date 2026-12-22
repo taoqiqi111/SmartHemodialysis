@@ -40,6 +40,7 @@ import androidx.compose.runtime.*
             if(status.isNotBlank())Label(status,13,Muted)
             d.records.filter{it.owner.isBlank()&&it.kind=="资料"&&it.group==P1_RULE_GROUP&&!it.done}.sortedByDescending{it.date}.take(30).forEach{r->
                 Label(r.title+" · "+r.documentInfo.version+" · "+r.date,13)
+                Label(p1RuleReviewStatus(r,d.records),12,Muted)
                 OutlinedButton({open(r)}){Text("查看审核记录")}
             }
         }

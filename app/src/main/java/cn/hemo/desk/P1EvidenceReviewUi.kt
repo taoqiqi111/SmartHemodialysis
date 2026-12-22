@@ -135,7 +135,7 @@ import kotlinx.coroutines.launch
         a.limitations.forEach{Label("局限："+it,13,Muted)}
         Label("已验证引文存在，尚未验证概括是否被证据支持。不能用于处方、诊断或治疗调整。",13,Peach)
         Label("独立模型语义与证据质量复核（辅助筛查）",15,Ink,true)
-        val reviewers=d.connections.filter{(name,channel)->name!=d.activeChannel&&channel.base.startsWith("https://",true)&&channel.model.isNotBlank()}
+        val reviewers=d.connections.filter{(name,channel)->name!=d.activeChannel&&(channel.base!=cfg?.base||channel.model!=cfg?.model)&&channel.base.startsWith("https://",true)&&channel.model.isNotBlank()}
         if(reviewers.isEmpty())Label("请配置另一 HTTPS 模型通道；当前没有独立复核通道。",13,Muted)
         else{
             Choices(reviewers.keys.toList(),reviewerChannel){if(!busy){reviewerChannel=it;reviewerConsent=false;independent=null}}

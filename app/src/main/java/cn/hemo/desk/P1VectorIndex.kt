@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable data class P1IndexedPassage(val source:P1Source,val vector:List<Double>,val namespace:String,val fingerprint:String,val savedAt:String)
@@ -81,7 +82,7 @@ internal object P1VectorIndex{
         val existing=withContext(Dispatchers.IO){load(c).filter{p1CurrentIndexedSource(it.source,records)}}
         val byKey=existing.associateBy{p1IndexKey(it.namespace,it.source)}
         val missing=sources.distinctBy{p1IndexKey(ns,it)}.filter{p1IndexKey(ns,it) !in byKey}
-        val fetched=cfg.embedPublic(embedding,listOf(query)+missing.map{it.text})
+        val fetched=cfg.embedPublic(embedding,listOf(query)+missing.map{it.text.take(2000)})
         require(fetched.size==missing.size+1&&fetched.all(::p1IndexVectorValid))
         val q=fetched.first()
         val added=missing.mapIndexed{i,s->P1IndexedPassage(s,fetched[i+1],ns,p1EvidenceFingerprint(s),Instant.now().toString())}
@@ -93,7 +94,7 @@ internal object P1VectorIndex{
         }.sortedByDescending{it.score}
         withContext(Dispatchers.IO){store(c,added+existing)}
         val final=if(rerank.isBlank())ranked else{
-            val result=cfg.rerankPublic(rerank,query,ranked.map{it.source.text})
+            val result=cfg.rerankPublic(rerank,query,ranked.map{it.source.text.take(2000)})
             require(result.isNotEmpty()&&result.size<=ranked.size&&result.map{it.first}.distinct().size==result.size&&result.all{it.first in ranked.indices&&it.second.isFinite()})
             result.map{(i,score)->P1RankedSource(ranked[i].source,score)}
         }

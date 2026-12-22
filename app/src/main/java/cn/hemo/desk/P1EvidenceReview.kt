@@ -21,14 +21,14 @@ fun p1PaperSources(entries:List<PaperEntry>):List<P1Source> =
         val link=if(p.pmid.matches(Regex("[0-9]+"))) "https://pubmed.ncbi.nlm.nih.gov/"+p.pmid+"/"
         else if(p.pmcid.matches(Regex("PMC[0-9]+"))) "https://europepmc.org/articles/"+p.pmcid
         else "Europe PMC "+p.source+":"+p.id
-        P1Source("P"+(i+1),p.title,link,p.date,p.abstractText.take(3500))
+        P1Source("P"+(i+1),p.title,link,p.date,p.abstractText.take(2000))
     }
 
 fun p1FullTextSources(paper:PaperEntry,full:PaperFullText):List<P1Source> {
     require(paper.pmcid.matches(Regex("PMC[0-9]+")))
-    return full.sections.flatMap{sec->sec.paragraphs.map{sec.heading to it}}
+    return full.sections.flatMap{sec->sec.paragraphs.flatMap{paragraph->paragraph.chunked(1800).map{sec.heading to it}}}
         .filter{it.second.isNotBlank()}.take(200).mapIndexed{i,p->
-            P1Source("F"+(i+1),paper.title+" · "+p.first,"https://europepmc.org/articles/"+paper.pmcid,paper.date,p.second.take(3500))
+            P1Source("F"+(i+1),paper.title+" · "+p.first,"https://europepmc.org/articles/"+paper.pmcid,paper.date,p.second.take(2000))
         }
 }
 
