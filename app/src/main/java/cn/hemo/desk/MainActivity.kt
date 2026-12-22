@@ -152,8 +152,11 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "AI 助手"->OnlinePage(d,vm.onlineSession,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
                     "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
                     "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
+                    "公开文献语义检索"->PublicRetrieval(d,::open)
+                    "加密备份"->BackupScreen(vm,d)
                     "知识库"->{
                         ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}
+                        ButtonBar("公开文献语义检索",Icons.Outlined.Search){push("公开文献语义检索")}
                         var q by remember{mutableStateOf("")}
                         Field("搜索原文、标题与标签，空格分词",q){q=it}
                         var group by remember{mutableStateOf("全部")}
@@ -179,7 +182,8 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         CardArea{
                             Label("本机数据",17,bold=true)
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
-                            Label("本地保存，设备密钥加密。卸载会丢失记录。无云同步或自动备份。",14,Muted)
+                            Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步或自动备份。",14,Muted)
+                            Item("加密备份与恢复","密码保护 · 不包含API密钥",Icons.Outlined.FolderOpen){push("加密备份")}
                             Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
                         }
                         CardArea{

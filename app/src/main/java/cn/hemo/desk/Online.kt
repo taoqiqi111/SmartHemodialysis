@@ -554,3 +554,34 @@ suspend fun Channel.syntheticVisionProbe():String{
     val path=if(native)"/models/"+model+":generateContent" else "/chat/completions"
     return answerText(http(endpoint(base)+path,body,headers()),protocol)
 }
+
+
+// Caller must show and obtain permission for every public excerpt before submitting.
+suspend fun Channel.embedPublic(modelId:String,inputs:List<String>):List<List<Double>>{
+    require(base.startsWith("https://",true)&&protocol==protocols[0]){"向量接口需要 HTTPS 和兼容协议"}
+    require(modelId.isNotBlank()&&inputs.size in 1..25&&inputs.all{it.isNotBlank()&&it.length<=2000}){"请核对模型与文本长度"}
+    val body=buildJsonObject{put("model",modelId);putJsonArray("input"){inputs.forEach{add(JsonPrimitive(it))}}}
+    val data=http(endpoint(base)+"/embeddings",body,headers()).arr("data")
+    require(data.size==inputs.size){"向量数量与输入不一致"}
+    val byIndex=data.associateBy{it["index"]?.jsonPrimitive?.intOrNull}
+    require(byIndex.keys==inputs.indices.toSet()){"向量索引不一致"}
+    val vectors=inputs.indices.map{i->byIndex.getValue(i)["embedding"]!!.jsonArray.map{it.jsonPrimitive.double}}
+    require(vectors.all{it.isNotEmpty()&&it.size==vectors.first().size&&it.size<=8192&&it.all{v->v.isFinite()}}){"向量数据无效"}
+    return vectors
+}
+suspend fun Channel.rerankPublic(modelId:String,query:String,documents:List<String>):List<Pair<Int,Double>>{
+    require(base.startsWith("https://",true)&&protocol==protocols[0]){"重排序接口需要 HTTPS 和兼容协议"}
+    require(modelId.isNotBlank()&&query.isNotBlank()&&query.length<=500&&documents.size in 1..24&&documents.all{it.length<=2000}){"输入超出限制"}
+    val body=buildJsonObject{
+        put("model",modelId);put("query",query);put("top_n",documents.size);put("return_documents",false)
+        putJsonArray("documents"){documents.forEach{add(JsonPrimitive(it))}}
+    }
+    val rows=http(endpoint(base)+"/rerank",body,headers()).arr("results").map{
+        val i=it["index"]!!.jsonPrimitive.int
+        val s=it["relevance_score"]!!.jsonPrimitive.double
+        require(i in documents.indices&&s.isFinite()){"重排序结果异常"}
+        i to s
+    }
+    require(rows.isNotEmpty()&&rows.distinctBy{it.first}.size==rows.size){"重排序结果无效"}
+    return rows.sortedByDescending{it.second}
+}
