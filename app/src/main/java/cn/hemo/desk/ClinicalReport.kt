@@ -32,7 +32,7 @@ fun printClinicalSummary(ctx:Context,p:Patient,records:List<Record>){
         append("<h2>透析治疗记录（"+sessions.size+"）</h2><table><tr><th>日期</th><th>模式/时长</th><th>体重</th><th>超滤</th><th>URR / Kt/V</th></tr>")
         sessions.forEach{r->
             val s=r.treatmentSession!!;val a=dialysisAdequacy(s)
-            append("<tr><td>"+esc(r.date)+"</td><td>"+esc(s.modality+" / "+s.actualMinutes+" min")+"</td><td>"+esc(s.preKg+" → "+s.postKg+" kg")+"</td><td>"+esc(s.machineUfMl+" mL")+"</td><td>"+esc(a.urrPercent?.let{String.format(java.util.Locale.US,"%.1f%%",it)}?:"—")+" / "+esc(a.spKtV?.let{String.format(java.util.Locale.US,"%.2f",it)}?:"—")+"</td></tr>")
+            append("<tr><td>"+esc(r.date)+"</td><td>"+esc(s.prescription.modality+" / "+s.actualMinutes+" min")+"</td><td>"+esc(s.preKg+" → "+s.postKg+" kg")+"</td><td>"+esc(s.machineUfMl+" mL")+"</td><td>"+esc(a.urrPercent?.let{String.format(java.util.Locale.US,"%.1f%%",it)}?:"—")+" / "+esc(a.spKtV?.let{String.format(java.util.Locale.US,"%.2f",it)}?:"—")+"</td></tr>")
         }
         append("</table>")
         val follow=rows.filter{it.kind=="复查"}
@@ -41,7 +41,7 @@ fun printClinicalSummary(ctx:Context,p:Patient,records:List<Record>){
         append("</table>")
         val access=rows.filter{it.accessEvent!=null}
         append("<h2>血管通路事件（"+access.size+"）</h2><table><tr><th>日期</th><th>通路</th><th>事件</th><th>处理/结果</th></tr>")
-        access.forEach{r->val a=r.accessEvent!!;append("<tr><td>"+esc(r.date)+"</td><td>"+esc(a.accessType+" · "+a.site)+"</td><td>"+esc(a.eventType+" · "+a.status)+"</td><td>"+esc(a.intervention+" · "+a.outcome)+"</td></tr>")}
+        access.forEach{r->val a=r.accessEvent!!;append("<tr><td>"+esc(r.date)+"</td><td>"+esc(a.type+" · "+a.side+" · "+a.site)+"</td><td>"+esc(a.event)+"</td><td>"+esc(a.intervention+" · "+a.outcome)+"</td></tr>")}
         append("</table><p class='warning'>本报告为本机录入资料汇总，不是正式医嘱或医疗证明。请以原始报告、正式病历及主管医师核对为准。</p></html>")
     }
     val printer=ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager

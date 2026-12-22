@@ -23,7 +23,7 @@ import javax.crypto.spec.GCMParameterSpec
 }
 @Database(entities=[Vault::class,PatientEntry::class,ReviewEntry::class,ClinicalEntry::class,
     LabResultEntry::class,MedicationEntry::class,DeskSettingsEntry::class,
-    DialysisDetailEntry::class,AccessDetailEntry::class,SymptomDetailEntry::class,RecheckDetailEntry::class,KnowledgeDetailEntry::class,DetailLayout::class,ChangeAudit::class],version=3,exportSchema=false)
+    DialysisDetailEntry::class,AccessDetailEntry::class,SymptomDetailEntry::class,RecheckDetailEntry::class,KnowledgeDetailEntry::class,DetailLayout::class,ChangeAudit::class],version=4,exportSchema=false)
 abstract class LocalDb:RoomDatabase(){
     abstract fun data():Storage
     abstract fun patients():PatientStorage
@@ -31,7 +31,7 @@ abstract class LocalDb:RoomDatabase(){
 
 class DeskModel(app:Application):AndroidViewModel(app) {
     private val db=Room.databaseBuilder(app,LocalDb::class.java,"preview.db")
-        .addMigrations(MIGRATION_1_2,MIGRATION_2_3).build()
+        .addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4).build()
     private val key by lazy {
         val alias="desk.demo.1"
         val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
@@ -93,13 +93,15 @@ class DeskModel(app:Application):AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             try{
-                data=withContext(Dispatchers.IO){
-                    val app=getApplication<Application>()
+                val app=getApplication<Application>()
+                val loaded=withContext(Dispatchers.IO){
                     SecureDocuments.migrateLegacy(app)
-                    val loaded=loadOrMigrate()
-                    SecureDocuments.retainOnly(app,loaded.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet())
-                    loaded
+                    val value=loadOrMigrate()
+                    SecureDocuments.retainOnly(app,value.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet())
+                    value
                 }
+                data=loaded
+                RecheckReminderScheduler.update(app,loaded)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error="无法读取或迁移本机记录，请检查设备密钥或存储空间。未覆盖原始数据。"}
         }
@@ -144,6 +146,7 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                     }
                 }
                 data=committed
+                RecheckReminderScheduler.update(getApplication<Application>(),committed)
                 if(!reset){
                     val oldPdfs=previous.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet()
                     val newPdfs=committed.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet()

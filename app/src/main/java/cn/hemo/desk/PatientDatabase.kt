@@ -13,7 +13,7 @@ data class PatientEntry(@PrimaryKey val id:String,val position:Int,val sealedDat
     foreignKeys=[ForeignKey(entity=PatientEntry::class,parentColumns=["id"],childColumns=["patientId"],onDelete=ForeignKey.CASCADE)])
 data class ReviewEntry(val patientId:String,val position:Int,val sealedData:ByteArray)
 
-@Entity(tableName="clinical_entry",indices=[Index("ownerId")],
+@Entity(tableName="clinical_entry",indices=[Index("ownerId"),Index(value=["ownerId","position"])],
     foreignKeys=[ForeignKey(entity=PatientEntry::class,parentColumns=["id"],childColumns=["ownerId"],onDelete=ForeignKey.RESTRICT)])
 data class ClinicalEntry(@PrimaryKey val id:String,val ownerId:String?,val position:Int,val sealedData:ByteArray)
 

@@ -37,3 +37,10 @@ val MIGRATION_2_3=object:Migration(2,3){
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_change_audit_eventId ON change_audit(eventId)")
     }
 }
+
+// Additive index migration for patient timeline queries; encrypted rows are untouched.
+val MIGRATION_3_4=object:Migration(3,4){
+    override fun migrate(db:SupportSQLiteDatabase){
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_clinical_entry_ownerId_position ON clinical_entry(ownerId,position)")
+    }
+}

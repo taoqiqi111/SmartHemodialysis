@@ -6,6 +6,8 @@ import org.junit.Test
 class P1MedicationTest{
     @Test fun gtinCheckDigitValidation(){
         assertEquals("4006381333931",normalizeDrugBarcode("4006381333931"))
+        assertEquals("036000291452",normalizeDrugBarcode("036000291452"))
+        assertEquals("09506000134352",normalizeDrugBarcode("(01)09506000134352"))
         assertNull(normalizeDrugBarcode("4006381333932"))
         assertNull(normalizeDrugBarcode("not-a-barcode"))
     }

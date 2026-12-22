@@ -1,6 +1,10 @@
 package cn.hemo.desk
 
+import android.Manifest
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
@@ -63,6 +67,10 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
     fun select(person:Patient){push("患者详情",person.id)}
     fun open(r:Record){push("记录详情",r.owner,r.id)}
     fun notify(msg:String){Toast.makeText(ctx,msg,Toast.LENGTH_LONG).show()}
+    val reminderPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        if(granted)vm.write(d.copy(remindersEnabled=true)){notify("复查通知已启用；通知不显示患者姓名或病情。")}
+        else notify("未授予通知权限，复查提醒仍可在应用内查看。")
+    }
     fun nav(page:String){
         when(page){
             in tabs->root(page)
@@ -249,7 +257,22 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         CardArea{
                             Label("本机数据",17,bold=true)
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
-                            Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步或自动备份。",14,Muted)
+                            Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步。",14,Muted)
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                Column(Modifier.weight(1f)){Label("应用访问锁",15,Ink,true);Label("使用系统锁屏凭据；离开应用后重新验证。",12,Muted)}
+                                val keyguard=ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                                Switch(checked=d.appLockEnabled,onCheckedChange={enabled->
+                                    if(enabled&&!keyguard.isDeviceSecure)notify("请先在 Android 系统设置中设置 PIN、密码或图案锁屏。")
+                                    else vm.write(d.copy(appLockEnabled=enabled)){notify(if(enabled)"应用访问锁已启用" else "应用访问锁已关闭")}
+                                })
+                            }
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                Column(Modifier.weight(1f)){Label("复查通知提醒",15,Ink,true);Label("每日提醒有待处理项目；通知不含患者姓名和具体项目。",12,Muted)}
+                                Switch(checked=d.remindersEnabled,onCheckedChange={enabled->
+                                    if(enabled)reminderPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    else vm.write(d.copy(remindersEnabled=false)){notify("复查通知已关闭")}
+                                })
+                            }
                             Item("加密备份与恢复","密码保护 · 不包含API密钥",Icons.Outlined.FolderOpen){push("加密备份")}
                             Item("本机操作记录","最近50条摘要；完整历史随备份保存",Icons.Outlined.Description){push("本机操作记录")}
                             Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
@@ -276,6 +299,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
         }
     }
     }
+    DeviceCredentialGate(d.appLockEnabled){vm.write(d.copy(appLockEnabled=false)){notify("系统锁屏凭据不可用，应用访问锁已关闭。")}}
     }
     if(vm.busy)androidx.compose.ui.window.Dialog(onDismissRequest={}){CircularProgressIndicator()}
 }

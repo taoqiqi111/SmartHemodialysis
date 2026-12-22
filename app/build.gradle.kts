@@ -13,8 +13,8 @@ android {
         minSdk = 37
         targetSdk = 37
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 132
-        versionName = "0.3.2-online-preview"
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 133
+        versionName = "0.3.3-online-preview"
     }
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -52,6 +52,7 @@ android {
 }
 dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
