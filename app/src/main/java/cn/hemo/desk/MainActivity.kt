@@ -1,13 +1,16 @@
 package cn.hemo.desk
 
 import android.Manifest
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.*
 import androidx.activity.compose.*
@@ -22,6 +25,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
+
+private tailrec fun Context.activityOrNull():Activity?=when(this){
+    is Activity->this
+    is ContextWrapper->baseContext.activityOrNull()
+    else->null
+}
 
 class MainActivity:ComponentActivity(){
     private val model by viewModels<DeskModel>()
@@ -56,6 +65,13 @@ val navIcons=listOf(Icons.Outlined.Home,Icons.Outlined.PeopleOutline,Icons.Outli
 val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","已完成")
 @Composable fun DeskApp(vm:DeskModel,d:Desk,share:String,uri:Uri?){
     val ctx=LocalContext.current
+    val hostActivity=remember(ctx){ctx.activityOrNull()}
+    SideEffect{
+        hostActivity?.window?.let{window->
+            if(d.appLockEnabled)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     var stack by remember{mutableStateOf(if(share.isNotEmpty()||uri!=null)listOf(Screen("知识库"),Screen("资料",mode="分享"))else listOf(Screen("首页")))}
     val s=stack.last()
     val p=d.people.find{it.id==s.pid}

@@ -13,8 +13,8 @@ android {
         minSdk = 37
         targetSdk = 37
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 134
-        versionName = "0.3.4-online-preview"
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 135
+        versionName = "0.3.5-online-preview"
     }
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
