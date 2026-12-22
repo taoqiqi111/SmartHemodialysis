@@ -425,7 +425,7 @@ suspend fun translateText(text:String):String{
     }
     if(cur.isNotEmpty()) chunks+=cur.toString()
     return chunks.map{chunk->
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         googleTranslatePost(chunk)
     }.joinToString("\n\n")
 }
@@ -440,7 +440,7 @@ suspend fun translateTitles(entries:List<PaperEntry>):Map<String,String>{
     }
     val out=mutableMapOf<String,String>()
     entries.forEach{e->
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         out[e.link]=googleTranslatePost(e.title)
     }
     return out
@@ -457,7 +457,7 @@ suspend fun translateFullText(
     val translatedSections=mutableListOf<PaperSection>()
     val total=doc.sections.size
     doc.sections.forEachIndexed{i,sec->
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         onProgress("正在翻译章节 ${i+1} / $total")
         val headingZh=if(sec.heading.isNotBlank()) googleTranslatePost(sec.heading) else ""
         val parasJoined=sec.paragraphs.joinToString("\n\n")

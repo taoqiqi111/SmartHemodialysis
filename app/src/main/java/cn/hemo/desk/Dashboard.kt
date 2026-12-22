@@ -65,20 +65,20 @@ import java.util.Locale
                 drawPath(path,Color(0xFF96F3DC).copy(alpha=.29f),style=Stroke(width=1.dp.toPx()))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(20.dp),verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                Label("拍照录入化验单",21,White,true)
+        Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Label("拍照录入化验单",20,White,true)
                 Label("本机离线识别  ·  自动归档对比",13,Color(0xFFCAEBF5))
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
-                    Modifier.background(Color.White.copy(alpha=.18f),RoundedCornerShape(10.dp)).padding(horizontal=10.dp,vertical=5.dp),
+                    Modifier.background(Color.White.copy(alpha=.18f),RoundedCornerShape(10.dp)).padding(horizontal=10.dp,vertical=4.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ){
                     Label("开始拍摄  →",13,White,true)
                 }
             }
-            Box(Modifier.size(64.dp).background(Color.White.copy(alpha=.16f),CircleShape).border(1.dp,Color.White.copy(alpha=.3f),CircleShape),contentAlignment=Alignment.Center){
-                Icon(Icons.Outlined.PhotoCamera,null,tint=White,modifier=Modifier.size(32.dp))
+            Box(Modifier.size(58.dp).background(Color.White.copy(alpha=.16f),CircleShape).border(1.dp,Color.White.copy(alpha=.3f),CircleShape),contentAlignment=Alignment.Center){
+                Icon(Icons.Outlined.PhotoCamera,null,tint=White,modifier=Modifier.size(29.dp))
             }
         }
     }
@@ -90,16 +90,16 @@ import java.util.Locale
         Triple("风险筛查","风险筛查",Icons.Outlined.VerifiedUser to Peach),
         Triple("新建档案","新建档案",Icons.Outlined.PersonAdd to Teal)
     )
-    Column(Modifier.fillMaxWidth().background(White,soft).border(1.dp,Edge,soft).padding(vertical=12.dp,horizontal=8.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+    Column(Modifier.fillMaxWidth().background(White,soft).border(1.dp,Edge,soft).padding(vertical=10.dp,horizontal=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         actions.chunked(3).forEach{rowItems->
             Row(Modifier.fillMaxWidth()){
                 rowItems.forEach{(label,dest,style)->
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable{nav(dest)}.padding(vertical=6.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable{nav(dest)}.padding(vertical=4.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,
-                        verticalArrangement=Arrangement.spacedBy(6.dp)
+                        verticalArrangement=Arrangement.spacedBy(4.dp)
                     ){
-                        Glyph(style.first,style.second,42)
+                        Glyph(style.first,style.second,38)
                         Label(label,12,Ink,true)
                     }
                 }
