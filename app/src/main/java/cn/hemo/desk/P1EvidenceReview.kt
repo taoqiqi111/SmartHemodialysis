@@ -3,9 +3,10 @@ package cn.hemo.desk
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.serialization.json.*
+import kotlinx.serialization.Serializable
 
 /** A source snapshot, not an assertion that its contents or evidence grade are valid. */
-data class P1Source(val id:String,val title:String,val source:String,val date:String,val text:String,val recordId:String="",val version:String="")
+@Serializable data class P1Source(val id:String,val title:String,val source:String,val date:String,val text:String,val recordId:String="",val version:String="")
 data class P1Citation(val sourceId:String,val quote:String)
 data class P1Claim(val statement:String,val citations:List<P1Citation>)
 data class P1Answer(val claims:List<P1Claim>,val limitations:List<String>)

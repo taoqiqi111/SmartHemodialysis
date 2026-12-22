@@ -165,7 +165,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})
                     }
                     "药品名称映射"->MappingCenter(d.drugMappings){rows->vm.write(d.copy(drugMappings=rows)){notify("药品映射已保存")}}
-                    "公共药品数据库"->DrugDatabaseScreen{r->runCatching{d.save(r)}.onSuccess{new->vm.write(new){notify("已收藏待审核标签")}}.onFailure{notify(it.message.orEmpty())}}
+                    "公共药品数据库"->{P1RuleRegistry(d,::open){r->runCatching{d.save(r)}.onSuccess{next->vm.write(next){notify("人工审核规则已归档")}}.onFailure{notify(it.message.orEmpty())}};DrugDatabaseScreen{r->runCatching{d.save(r)}.onSuccess{new->vm.write(new){notify("已收藏待审核标签")}}.onFailure{notify(it.message.orEmpty())}}}
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         runCatching{d.save(change)}.onSuccess{vm.write(it){back()}}.onFailure{notify(it.message.orEmpty())}
                     })

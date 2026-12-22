@@ -138,13 +138,15 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                         if(reset){
                             val docClean=runCatching{SecureDocuments.clear(getApplication<Application>())}.isSuccess
                             val transClean=runCatching{TranslationArchive.clear()}.isSuccess
-                            if(!docClean||!transClean)withContext(Dispatchers.Main){error="数据库已清空，但部分文件未清除；请在设置中重试清空"}
+                            val indexClean=runCatching{P1VectorIndex.clearAsync(getApplication<Application>())}.isSuccess
+                            if(!docClean||!transClean||!indexClean)withContext(Dispatchers.Main){error="数据库已清空，但部分文件未清除；请在设置中重试清空"}
                         }
                         adjusted
                     }finally{
                         if(!saved){created.values.forEach{SecureDocuments.remove(getApplication<Application>(),it)};addedTranslations.forEach(TranslationArchive::remove)}
                     }
                 }
+                if(!reset)withContext(Dispatchers.IO){runCatching{P1VectorIndex.prune(getApplication<Application>(),committed.records)}}
                 data=committed
                 RecheckReminderScheduler.update(getApplication<Application>(),committed)
                 if(!reset){

@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
     var embedding by remember{mutableStateOf("BAAI/bge-m3")}
     var rerank by remember{mutableStateOf("BAAI/bge-reranker-v2-m3")}
     var ranking by remember{mutableStateOf(emptyList<P1RankedSource>())}
+    var independent by remember{mutableStateOf<P1IndependentReview?>(null)}
+    var reviewerChannel by remember{mutableStateOf("")}
+    var reviewerConsent by remember{mutableStateOf(false)}
     var answerSources by remember{mutableStateOf(emptyList<P1Source>())}
     var assessments by remember{mutableStateOf(emptyMap<String,P1EvidenceAssessment>())}
     var status by remember{mutableStateOf("")}
@@ -29,7 +32,10 @@ import kotlinx.coroutines.launch
     val ctx=LocalContext.current
     val cfg=d.connections[d.activeChannel]
     val chosen=sources.filter{it.id in selected}
-    fun reset(){sources=emptyList();entries=emptyList();selected=emptySet();consent=false;answer=null;ranking=emptyList();answerSources=emptyList();assessments=emptyMap();status=""}
+    val vectorCfg=d.connections["硅基流动"]
+    var indexCount by remember{mutableStateOf<Int?>(null)}
+    LaunchedEffect(d.records){indexCount=runCatching{P1VectorIndex.count(ctx,d.records)}.getOrNull()}
+    fun reset(){sources=emptyList();entries=emptyList();selected=emptySet();consent=false;answer=null;ranking=emptyList();answerSources=emptyList();assessments=emptyMap();independent=null;reviewerConsent=false;status=""}
     CardArea{
         Label("公开医学循证 RAG",18,Ink,true)
         Label("独立公开问题；不自动读取或外发患者档案。文献类型、证据等级与适用性需人工核验。",13,Muted)
@@ -47,6 +53,18 @@ import kotlinx.coroutines.launch
                 finally{busy=false;consent=false}
             }
         },enabled=!busy&&consent&&query.isNotBlank()){Text("检索 Europe PMC")}
+        Label("本机加密向量索引："+(indexCount?.toString()?:"未读取")+" 条有效快照（可重建，不纳入备份）",13,Muted)
+        Field("索引向量模型",embedding){if(!busy){embedding=it;ranking=emptyList();consent=false}}
+        Label("索引查询目标："+(vectorCfg?.base?:"未配置"),12,Muted)
+        OutlinedButton(onClick={
+            val target=vectorCfg?:return@OutlinedButton
+            val q=query.trim().take(500);reset();snapshot=q;busy=true
+            scope.launch{
+                try{sources=P1VectorIndex.search(ctx,target,q,d.records,embedding.trim());status=if(sources.isEmpty())"当前模型暂无可用索引" else "已从本机索引匹配原文；只向接口发送查询词"}
+                catch(e:CancellationException){throw e}catch(e:Exception){status=explain(e)}finally{busy=false;consent=false}
+            }
+        },enabled=!busy&&consent&&query.isNotBlank()&&vectorCfg?.base?.startsWith("https://",true)==true&&embedding.isNotBlank()){Text("搜索已建立的本机向量索引")}
+        TextButton(onClick={busy=true;scope.launch{try{P1VectorIndex.clearAsync(ctx);indexCount=0;status="已清理可重建索引"}catch(e:CancellationException){throw e}catch(e:Exception){status=explain(e)}finally{busy=false}}},enabled=!busy){Text("清理本机向量索引")}
         if(cfg==null||cfg.model.isBlank())OutlinedButton(setup){Text("配置生成模型")}
         else Label("生成接口："+cfg.base+" · "+cfg.model,13,Muted)
     }
@@ -81,7 +99,6 @@ import kotlinx.coroutines.launch
     if(chosen.isNotEmpty())CardArea{
         Label("发送前核对："+chosen.size+" 个片段（最多12）",14,Ink,true)
         Row{Checkbox(consent,{if(!busy)consent=it});Label("已复核全部发送内容、目标接口及费用；无患者信息",13)}
-        val vectorCfg=d.connections["硅基流动"]
         Field("向量模型",embedding){if(!busy){embedding=it;ranking=emptyList();consent=false}}
         Field("重排序模型（可空）",rerank){if(!busy){rerank=it;ranking=emptyList();consent=false}}
         Label("向量检索目标："+(vectorCfg?.base?:"未配置"),12,Muted)
@@ -90,7 +107,7 @@ import kotlinx.coroutines.launch
             val frozen=chosen.toList();val q=snapshot
             busy=true;answer=null;ranking=emptyList()
             scope.launch{
-                try{ranking=p1HybridRank(target,q,frozen,embedding.trim(),rerank.trim());status="语义排序完成；相关性不是证据等级"}
+                try{val result=P1VectorIndex.rank(ctx,target,q,frozen,d.records,embedding.trim(),rerank.trim());ranking=result.ranked;indexCount=P1VectorIndex.count(ctx,d.records);status="排序完成：复用 "+result.reused+"，新增 "+result.added+"；相关性不是证据等级"}
                 catch(e:CancellationException){throw e}catch(e:Exception){status=explain(e)}
                 finally{busy=false;consent=false}
             }
@@ -101,7 +118,7 @@ import kotlinx.coroutines.launch
             val frozen=ranking.takeIf{it.isNotEmpty()}?.map{it.source}?:chosen.toList();val q=snapshot
             busy=true;answer=null;status=""
             scope.launch{
-                try{answer=p1ValidateAnswer(target.request(p1RagPrompt(q,frozen)),frozen);answerSources=frozen;assessments=emptyMap();status="引用 ID 与逐字引文已校验；不代表医学推论已核验"}
+                try{answer=p1ValidateAnswer(target.request(p1RagPrompt(q,frozen)),frozen);answerSources=frozen;assessments=emptyMap();independent=null;reviewerConsent=false;status="引用 ID 与逐字引文已校验；不代表医学推论已核验"}
                 catch(e:CancellationException){throw e}catch(e:Exception){status="未通过生成或引用校验："+explain(e)}
                 finally{busy=false;consent=false}
             }
@@ -117,6 +134,25 @@ import kotlinx.coroutines.launch
         }
         a.limitations.forEach{Label("局限："+it,13,Muted)}
         Label("已验证引文存在，尚未验证概括是否被证据支持。不能用于处方、诊断或治疗调整。",13,Peach)
+        Label("独立模型语义与证据质量复核（辅助筛查）",15,Ink,true)
+        val reviewers=d.connections.filter{(name,channel)->name!=d.activeChannel&&channel.base.startsWith("https://",true)&&channel.model.isNotBlank()}
+        if(reviewers.isEmpty())Label("请配置另一 HTTPS 模型通道；当前没有独立复核通道。",13,Muted)
+        else{
+            Choices(reviewers.keys.toList(),reviewerChannel){if(!busy){reviewerChannel=it;reviewerConsent=false;independent=null}}
+            Row{Checkbox(reviewerConsent,{if(!busy)reviewerConsent=it});Label("确认向独立模型发送公开摘要及原文，可能计费",13)}
+            Button(onClick={
+                val target=reviewers[reviewerChannel]?:return@Button
+                val frozen=answerSources.toList();busy=true;independent=null
+                scope.launch{
+                    try{independent=p1ParseIndependentReview(target.request(p1IndependentPrompt(a,frozen)),a,frozen);status="独立模型筛查完成，仍需人工复核"}
+                    catch(e:CancellationException){throw e}catch(e:Exception){status=explain(e)}finally{busy=false;reviewerConsent=false}
+                }
+            },enabled=!busy&&reviewerConsent&&reviewerChannel in reviewers){Text("独立复核概括与来源")}
+        }
+        independent?.let{r->
+            r.claims.forEach{v->Label("概括 "+v.claimIndex+" · "+v.verdict+" · "+v.reason,13,Muted)}
+            r.sources.forEach{v->Label(v.sourceId+" · 质量疑点 "+v.flags.joinToString().ifBlank{"模型未标记，不代表高质量"},13,Muted)}
+        }
         if(archive!=null){
             Label("人工证据分类与确定性（可选）",15,Ink,true)
             answerSources.forEach{s->
@@ -131,7 +167,7 @@ import kotlinx.coroutines.launch
                 }
             }
             OutlinedButton(onClick={
-                runCatching{p1BuildArchive(snapshot,answerSources,a,assessments)}.onSuccess{archive(it)}.onFailure{status=it.message?:"学习记录未保存"}
+                runCatching{p1BuildArchive(snapshot,answerSources,a,assessments).let{r->r.copy(notes=r.notes+"\n独立模型筛查（非人工审核）：\n"+(independent?.let{v->v.claims.joinToString("\n"){it.claimIndex.toString()+" "+it.verdict+" "+it.reason}+"\n"+v.sources.joinToString("\n"){it.sourceId+" "+it.flags.joinToString()}}?:"未运行"))}}.onSuccess{archive(it)}.onFailure{status=it.message?:"学习记录未保存"}
             },enabled=!busy){Text("保存本机循证学习记录")}
             Label("归档保留原文快照及引用，不纳入后续原始证据检索。",12,Muted)
         }
@@ -172,6 +208,10 @@ import kotlinx.coroutines.launch
             }
             OutlinedButton({open(m.record)}){Text("查看用药记录")}
         }}
+        CardArea{
+            Label("药品规则覆盖缺口",16,Ink,true)
+            p1RuleCoverage(d.forPerson(p.id),d.records).forEach{v->Label(v.ingredient+" · 交互规则 "+v.pairRuleCodes.size+" · 剂量资料 "+(if(v.doseCovered)"有参考" else "缺失")+" · 候选说明书 "+v.labelCount,13,Muted)}
+        }
         CardArea{ImportedDdiReview(d.forPerson(p.id))}
         CardArea{
             Label("用药配对与规则覆盖",16,Ink,true)
