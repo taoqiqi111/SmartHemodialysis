@@ -13,7 +13,7 @@ def screenshot(name):
     Path('checks/'+name+'.png').write_bytes(sp.check_output(['adb','exec-out','screencap','-p']))
 
 def find(label, click=False):
-    for _ in range(10):
+    for attempt in range(10):
         time.sleep(1)
         shell('uiautomator','dump','/sdcard/ui.xml')
         if not shell("ls /sdcard/ui.xml 2>/dev/null || true"):
@@ -33,6 +33,8 @@ def find(label, click=False):
                     shell('input','tap',(x+u)//2,(y+v)//2)
                 print('OK',label)
                 return
+        if attempt in (3, 6):
+            shell('input','swipe','540','1600','540','700','300')
     screenshot('failure')
     print([a.get('text') for a in root.iter('node') if a.get('text')])
     raise RuntimeError('Missing '+label)
