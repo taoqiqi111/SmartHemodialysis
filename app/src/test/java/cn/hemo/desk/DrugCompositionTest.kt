@@ -24,6 +24,7 @@ class DrugCompositionTest{
     }
     @Test fun conflictIsNotResolved(){
         assertTrue(resolveIngredients(med("倍博特",MedicationPlan(ingredient="amlodipine"))).ids.isEmpty())
+        assertNull(reviewDose(null,med("倍博特",MedicationPlan(ingredient="amlodipine",dose="10",frequency="每日1次")),emptyList()).dailyMg)
         val c=exactComposition("倍博特")!!.copy(name="立普妥",confirmed=true)
         assertTrue(resolveIngredients(med("立普妥",MedicationPlan(composition=c))).ids.isEmpty())
     }

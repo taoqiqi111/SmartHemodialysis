@@ -96,7 +96,7 @@ import androidx.compose.ui.platform.LocalContext
     Label("结构化剂量审核（仅演示）",16,Ink,true)
     CompositionPicker(r,mappings,change)
     if(plan.composition==null&&exactComposition(r.title)==null)Field("有效成分（单方通用名）",plan.ingredient){change(r.copy(medication=plan.copy(ingredient=it)))}
-    Field("实际厂家、剂型与规格",plan.product){change(r.copy(medication=plan.copy(product=it)))}
+    Field("实际厂家、剂型与规格",plan.product){change(r.copy(medication=plan.copy(product=it,composition=if(it==plan.product)plan.composition else plan.composition?.copy(confirmed=false))))}
     Choices(treatmentGoals.map{it.name}+listOf("其他"),plan.indication){change(r.copy(medication=plan.copy(indication=it)))}
     Choices(listOf("起始","维持","调量"),plan.phase){change(r.copy(medication=plan.copy(phase=it)))}
     Field("每次剂量（医生已拟定的数值）",plan.dose){change(r.copy(medication=plan.copy(dose=it)))}

@@ -155,7 +155,7 @@ data class DoseReview(val messages:List<String>,val source:LabelSource?,val dail
 fun reviewDose(p:Patient?,r:Record,records:List<Record>):DoseReview{
     val plan=r.medication
     val resolved=resolveIngredients(r)
-    if(resolved.ids.size>1||plan.composition?.ingredients?.size?.let{it>1}==true)return DoseReview(listOf("复方药物：必须按实际产品的各成分规格核查；整片剂量不能当作任何单一成分剂量。"),null,null)
+    if(resolved.ids.size>1||exactComposition(r.title)?.ingredients?.size?.let{it>1}==true||plan.composition?.ingredients?.size?.let{it>1}==true)return DoseReview(listOf("复方药物：必须按实际产品的各成分规格核查；整片剂量不能当作任何单一成分剂量。"),null,null)
     val id=resolved.ids.singleOrNull()?.takeIf{resolved.complete}
     val profile=doseProfiles.firstOrNull{it.id==id}
     val daily=mgPerDay(plan)
