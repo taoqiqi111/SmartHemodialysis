@@ -114,7 +114,6 @@ import androidx.compose.ui.platform.LocalContext
     ImportedDdiReview(records,r)
 }
 @Composable fun MedicationReviewPage(p:Patient,records:List<Record>,library:List<Record>){
-    Banner("临床药学辅助工作台 · 仅供合成数据验证。规则逐对检查但覆盖有限，不自动开药、调量或停药。")
     CardArea{CandidateReview(p,records,library)}
     CardArea{PairReview(records)}
     CardArea{ImportedDdiReview(records)}

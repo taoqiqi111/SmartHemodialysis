@@ -11,8 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -26,19 +24,17 @@ import kotlinx.coroutines.launch
     var status by remember{mutableStateOf("")}
     var job by remember{mutableStateOf<Job?>(null)}
     val current=r.sections.getOrNull(section)
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            Column(Modifier.fillMaxSize().safeDrawingPadding()){
-                Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭")}
-                    Label("厂家说明书阅读",17,Ink,true,Modifier.weight(1f))
-                }
-                HorizontalDivider()
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Label(r.title,18,Ink,true)
-                    Label(r.manufacturer.ifBlank{"厂家未提供"}+" · 版本 "+r.version+" · "+r.effective,13,Muted)
-                    Banner("美国企业提交标签的 API 返回章节；可能缺少表格、图片或其他段落。机器译文仅供阅读，剂量、单位、禁忌和数字必须核对英文。不是国内批准说明书。")
-                    PublicSourceLink("openFDA 原记录",r.source)
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
+            Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭")}
+                Label("厂家说明书阅读",17,Ink,true,Modifier.weight(1f))
+            }
+            HorizontalDivider()
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Label(r.title,18,Ink,true)
+                Label(r.manufacturer.ifBlank{"厂家未提供"}+" · 版本 "+r.version+" · "+r.effective,13,Muted)
+                PublicSourceLink("openFDA 原记录",r.source)
                     if(r.setId.matches(Regex("[0-9a-fA-F-]{36}"))){
                         PublicSourceLink("DailyMed 原始说明书（当前版本）","https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid="+r.setId)
                         PublicSourceLink("DailyMed PDF（当前版本）","https://dailymed.nlm.nih.gov/dailymed/downloadpdffile.cfm?setId="+r.setId)
@@ -70,9 +66,8 @@ import kotlinx.coroutines.launch
                         }
                     }
                 }
-                HorizontalDivider()
-                Button(onClick={collect(r.toRecord())},modifier=Modifier.fillMaxWidth().padding(12.dp)){Text("收藏英文原始章节（待审核）")}
-            }
+            HorizontalDivider()
+            Button(onClick={collect(r.toRecord())},modifier=Modifier.fillMaxWidth().padding(12.dp)){Text("收藏英文原始章节（待审核）")}
         }
     }
 }
@@ -99,7 +94,6 @@ import kotlinx.coroutines.launch
         val found=searchDailyLabels(drug,manufacturer,n);page=found
         status="第 "+found.page+" / "+found.totalPages+" 页 · "+found.hits.size+" 条"
     }}
-    Banner("按公开药品名称及厂家检索，不输入患者资料。DailyMed 标题可能列出标签提交方而非实际生产厂家；需以具体产品标签核实。")
     Field("药品通用名 / 商品名（已知中文别名或英文）",drug){if(!busy){drug=it;page=null}}
     Field("英文厂家（可选）",manufacturer){if(!busy){manufacturer=it;page=null}}
     Button(onClick={search(1)},enabled=!busy&&drug.isNotBlank()){Text("免费查询 DailyMed")}

@@ -38,7 +38,6 @@ suspend fun semanticPublicSearch(cfg:Channel,embedding:String,rerank:String,quer
     val scope=rememberCoroutineScope()
     val cfg=d.connections["硅基流动"]
     fun key(p:EvidencePassage)=p.record.id+":"+p.start
-    Banner("公开文献语义检索实验。患者档案绝不参与。仅可选择已核验为公开、获准外发且无患者信息的摘录；下面完整显示实际将发送的文本。")
     CardArea{
         Field("公开医学检索词，不输入病历",query){if(!busy){query=it;hits=emptyList();results=emptyList();checked=false;selected=emptySet()}}
         Field("Embedding 模型 ID",embedding){if(!busy){embedding=it;checked=false}}

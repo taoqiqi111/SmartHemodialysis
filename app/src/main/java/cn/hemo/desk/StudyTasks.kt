@@ -27,7 +27,6 @@ fun taskChannel(d:Desk,task:String):Channel?{
     var busy by remember{mutableStateOf(false)}
     var approved by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
-    Banner("仅发送固定合成资料，不发送患者或导入文档。接口须使用 HTTPS。")
     studyTasks.forEach{t->
         CardArea{
             Label(t,16,Ink,true)

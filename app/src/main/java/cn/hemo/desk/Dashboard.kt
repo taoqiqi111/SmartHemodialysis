@@ -29,9 +29,6 @@ import java.util.Locale
             Label(now.format(DateTimeFormatter.ofPattern("M 月 d 日   EEEE",Locale.CHINA)),13,Muted)
             Label("今日工作台",27,Ink,true)
         }
-        IconButton({nav("风险筛查")}){BadgedBox(badge={if(riskCount>0) Badge(containerColor=Peach){Text(riskCount.toString())}}){
-            Icon(Icons.Outlined.HealthAndSafety,"风险筛查",tint=if(riskCount>0)Peach else Ink)
-        }}
         IconButton({nav("复查中心")}){BadgedBox(badge={if(late+due>0) Badge{Text((late+due).toString())}}){
             Icon(Icons.Outlined.Notifications,"复查中心",tint=Ink)
         }}
@@ -87,7 +84,7 @@ import java.util.Locale
         Triple("新增用药","用药",Icons.Outlined.Medication to Teal),
         Triple("复查安排","复查",Icons.Outlined.EventNote to Color(0xFF6B5BA7)),
         Triple("临床计算器","临床计算器",Icons.Outlined.Calculate to Ocean),
-        Triple("风险筛查","风险筛查",Icons.Outlined.VerifiedUser to Peach),
+        Triple("公共药库","公共药品数据库",Icons.Outlined.LocalPharmacy to Peach),
         Triple("新建档案","新建档案",Icons.Outlined.PersonAdd to Teal)
     )
     Column(Modifier.fillMaxWidth().background(White,soft).border(1.dp,Edge,soft).padding(vertical=10.dp,horizontal=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

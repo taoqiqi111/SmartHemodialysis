@@ -1,5 +1,6 @@
 package cn.hemo.desk
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -10,15 +11,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 @Composable fun TextbookLabCatalog(initialQuery:String=""){
     var query by remember(initialQuery){mutableStateOf(initialQuery)}
     var category by remember{mutableStateOf("全部")}
     var limit by remember(query,category){mutableStateOf(30)}
     val found=remember(query,category){searchTextbookLabs(query,category)}
-    Banner("教材学习参考库，不是医院参考范围、危急值或透析治疗目标。所有条目仍需检验专业人员核验，未自动写入化验报告或用药规则。")
     Label(LAB_TEXTBOOK_SOURCE,13,Muted)
     Label("已整理 "+textbookLabRefs.map{it.name}.distinct().size+" 个项目 · "+textbookLabRefs.size+" 条参考/待核验记录",16,Ink,true)
     Field("搜索中文指标、英文缩写",query){query=it}
@@ -36,17 +34,15 @@ import androidx.compose.ui.window.DialogProperties
     if(found.size>limit)OutlinedButton({limit+=30}){Text("显示更多（剩余 "+(found.size-limit)+" 条）")}
 }
 @Composable fun TextbookLabDialog(initialQuery:String="",onDismiss:()->Unit){
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            Column(Modifier.fillMaxSize().safeDrawingPadding()){
-                Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                    IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭")}
-                    Label("化验指标与教材参考库",17,Ink,true,Modifier.weight(1f))
-                }
-                HorizontalDivider(color=Edge)
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                    TextbookLabCatalog(initialQuery)
-                }
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
+            Row(Modifier.fillMaxWidth().background(White).padding(8.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭")}
+                Label("化验指标与教材参考库",17,Ink,true,Modifier.weight(1f))
+            }
+            HorizontalDivider(color=Edge)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                TextbookLabCatalog(initialQuery)
             }
         }
     }

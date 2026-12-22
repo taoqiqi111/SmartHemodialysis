@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
     var confirm by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val channel=d.connections[d.activeChannel]
-    Banner("仅供合成资料测试。患者记录、检索词和本地文献留在本机；联网演示仅发送固定虚拟场景。")
     CardArea{
         Label("患者临床上下文",18,Ink,true)
         Label("化验 "+c.labs.size+" · 现用药 "+c.meds.size+" · 症状 "+c.symptoms.size+" · 待复查 "+c.rechecks.size,13,Ocean)

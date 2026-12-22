@@ -71,7 +71,6 @@ import kotlinx.coroutines.Job
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
         if(uris.isNotEmpty()&&accepted)run{stats=importDdi(ctx,uris);status="导入完成，以下为实际数据量"}
     }
-    Banner("公共药品数据中心 · 仅供研究和合成病例验证。美国上市标签不等于中国批准制剂；所有网络检索只允许输入公开药品标识。")
     Choices(listOf("厂家说明书","联网药品库","相互作用数据库","国内药品核验"),tab){if(!busy){tab=it;status=""}}
     if(tab=="厂家说明书"){
         DailyManufacturerScreen(collect)

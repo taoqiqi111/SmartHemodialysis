@@ -111,7 +111,6 @@ suspend fun readBackup(ctx:Context,uri:Uri,password:String):Pair<Desk,Map<String
             finally{working=false;password="";repeat=""}
         }}
     }
-    Banner("加密备份只适用于本版合成测试数据。包含档案、化验、文献及现有图片；不包含 API 密钥或接口配置。密码无法找回。恢复仅允许空档案，避免覆盖现有资料。")
     OutlinedTextField(password,{password=it},label={Text("备份密码（至少12字符）")},visualTransformation=PasswordVisualTransformation(),enabled=!working,modifier=Modifier.fillMaxWidth())
     OutlinedTextField(repeat,{repeat=it},label={Text("重复密码（导出时）")},visualTransformation=PasswordVisualTransformation(),enabled=!working,modifier=Modifier.fillMaxWidth())
     Button(onClick={export.launch("SmartHemodialysis-"+today()+".shbackup")},enabled=!working&&password.length>=12&&password==repeat){Text("导出加密备份")}

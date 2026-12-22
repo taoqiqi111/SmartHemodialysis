@@ -152,7 +152,7 @@ private class RequestState(private val scope:CoroutineScope,private val onMessag
     if(session.mode=="医学检索"){
         CardArea{
             Label("Europe PMC 文献检索",18,bold=true)
-            Label("无需密钥。默认仅检索开放获取文献（含 medRxiv 预印本），支持应用内直接阅读全文。请勿输入个人病历。",14,Muted)
+            Label("开放获取文献检索 · 支持应用内阅读全文",13,Muted)
             Field("例如 hemodialysis anemia",session.query){if(ready){session.query=it;session.results=emptyList();session.translatedTitles=emptyMap();req.message=""}}
             Choices(listOf("hemodialysis","CKD-MBD","dialysis hypotension"),session.query){if(ready){session.query=it;session.results=emptyList();session.translatedTitles=emptyMap();req.message=""}}
             FilterChip(

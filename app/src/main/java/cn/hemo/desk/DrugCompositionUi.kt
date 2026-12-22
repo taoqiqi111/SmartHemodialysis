@@ -60,7 +60,6 @@ import java.io.ByteArrayOutputStream
             }
         }
     }
-    Banner("仅使用公开药品标识。已知名称可自动给出成分候选，实际国内制剂仍须核验。禁止输入患者资料；不猜测中成药或复方成分。")
     Label("内置复方 "+builtInCombinations.size+" · 自建/导入产品 "+mappings.size,15,Ink,true)
     Field("中文通用名或商品名（本地精确匹配）",query){query=it}
     if(query.isNotBlank()){

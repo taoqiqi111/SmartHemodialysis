@@ -170,11 +170,29 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "加密备份"->BackupScreen(vm,d)
                     "化验指标数据库"->TextbookLabCatalog()
                     "知识库"->{
-                        ButtonBar("化验指标及参考范围数据库",Icons.Outlined.Search){push("化验指标数据库")}
-                        ButtonBar("公共药品数据库 / 相互作用库",Icons.Outlined.Medication){push("公共药品数据库")}
-                        ButtonBar("中文名称映射 / 复方拆解",Icons.Outlined.Medication){push("药品名称映射")}
+                        val kbTools=listOf(
+                            Triple("化验参考库","化验指标数据库",Icons.Outlined.Biotech to Ocean),
+                            Triple("公共药品库","公共药品数据库",Icons.Outlined.Medication to Teal),
+                            Triple("药品名映射","药品名称映射",Icons.Outlined.SwapHoriz to Peach),
+                            Triple("文献语义检索","公开文献语义检索",Icons.Outlined.Search to Ocean)
+                        )
+                        CardArea{
+                            kbTools.chunked(2).forEach{pair->
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    pair.forEach{(label,dest,style)->
+                                        Row(
+                                            Modifier.weight(1f).background(Paper,androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable{push(dest)}.padding(horizontal=10.dp,vertical=10.dp),
+                                            verticalAlignment=Alignment.CenterVertically,
+                                            horizontalArrangement=Arrangement.spacedBy(8.dp)
+                                        ){
+                                            Glyph(style.first,style.second,34)
+                                            Label(label,13,Ink,true,Modifier.weight(1f),lines=1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}
-                        ButtonBar("公开文献语义检索",Icons.Outlined.Search){push("公开文献语义检索")}
                         var q by remember{mutableStateOf("")}
                         Field("搜索原文、标题与标签，空格分词",q){q=it}
                         var group by remember{mutableStateOf("全部")}
@@ -211,7 +229,6 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }
                     }
                 }
-                Label("仅供合成数据体验  ·  不用于诊疗",12,Muted,modifier=Modifier.align(Alignment.CenterHorizontally).padding(vertical=12.dp))
             }
         }
     }
