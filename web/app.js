@@ -184,11 +184,30 @@
 
   function parseLabsText(text) {
     const rows = [];
-    String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((line, idx) => {
-      const m = line.match(/^(\S+)\s+([<>≤≥]?[+-]?\d+(?:\.\d+)?)\s+(.+)$/);
-      if (!m) throw new Error(`第 ${idx + 1} 行请按「项目 数值 单位」填写`);
-      rows.push({ key: m[1], value: m[2], unit: m[3].trim() });
+    const seen = new Set();
+    const normUnit = (u) => String(u || "").replace(/10-9\/L/i, "10^9/L").replace(/10-12\/L/i, "10^12/L").replace(/fl/i, "fL").replace(/g\/l/i, "g/L").trim();
+    const findRef = (name) => (D.labReferences || []).find((x) => x.name.toLowerCase() === name.toLowerCase() || x.aliases.some((a) => a.toLowerCase() === name.toLowerCase()));
+    String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).forEach((line) => {
+      const segs = line.split(/\s+(?=\d{1,2}\s+[\u4e00-\u9fa5A-Za-z])/);
+      segs.forEach((seg) => {
+        const s = seg.replace(/[|｜]/g, " ").replace(/\s+/g, " ").trim();
+        const m1 = s.match(/^(?:\d{1,3}\s*[.)、]?\s*)?([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9()（）.\-+%/*★※]{0,24})\s+([<>≤≥]?[+-]?\d+(?:\.\d+)?)(?:\s*[↑↓HLhl偏高低]{1,2})?\s+(?:\d+(?:\.\d+)?\s*[-~～–—]\s*\d+(?:\.\d+)?\s*)?([a-zA-Zμµ×%‰/0-9^·⁹¹²\-]+)/);
+        if (m1) {
+          const key = m1[1].replace(/[*★※]+/g, "").trim();
+          const val = m1[2];
+          const unit = normUnit(m1[3]);
+          if (key && !seen.has(key)) { seen.add(key); rows.push({ key, value: val, unit }); }
+          return;
+        }
+        const m2 = s.match(/^(?:\d{1,3}\s*[.)、]?\s*)?([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9()（）.\-+%/*★※]{0,24})\s+([<>≤≥]?[+-]?\d+(?:\.\d+)?)$/);
+        if (m2) {
+          const key = m2[1].replace(/[*★※]+/g, "").trim();
+          const ref = findRef(key);
+          if (ref && ref.unit && !seen.has(key)) { seen.add(key); rows.push({ key, value: m2[2], unit: ref.unit }); }
+        }
+      });
     });
+    if (!rows.length) throw new Error("未识别出有效化验行，请按「项目 数值 单位」或粘贴医院报告表格");
     return rows;
   }
 
@@ -409,13 +428,13 @@
         const delta = ys.length >= 2 ? (ys[ys.length - 1] - ys[ys.length - 2]) : null;
         extraHtml = `
           <div class="card">
-            <div class="row between"><span class="title-sm">核心指标概览</span><span class="tiny muted">血透目标区间</span></div>
+            <div class="row between"><span class="title-sm">核心指标概览</span><button class="btn ghost small" id="btn-lab-guide">指标解读</button></div>
             <div class="metrics-grid">${metrics.map((m) => `
-              <div class="metric-cell ${m.status}">
+              <button type="button" class="metric-cell ${m.status}" style="text-align:left;cursor:pointer;font-family:inherit" data-guide-key="${esc(m.display)}">
                 <div class="row between"><span class="tiny muted">${esc(m.display)}</span><span class="tiny bold ${m.status === "high" ? "peach" : m.status === "low" ? "" : m.status === "normal" ? "teal" : "muted"}">${m.status === "high" ? "↑偏高" : m.status === "low" ? "↓偏低" : m.status === "normal" ? "达标" : "待录"}</span></div>
                 <div class="metric-val">${esc(m.value)}</div>
                 <div class="tiny muted">${esc(m.unit || m.target)}</div>
-              </div>`).join("")}
+              </button>`).join("")}
             </div>
           </div>
           ${groups.length > 1 ? `<div class="chips">${groups.map((g) => `<button class="chip ${state.labPhase === g ? "active" : ""}" data-lab-phase="${esc(g)}">${esc(g)}</button>`).join("")}</div>` : ""}
@@ -671,7 +690,7 @@
         }).join("")}` : `
         <div class="card">
           <div class="row between"><span class="title-sm">在线问答</span><button class="btn ghost small" data-nav="设置">接口配置</button></div>
-          <div class="small muted">${cfg.model ? `当前模型：${esc(cfg.model)}` : "请先到「设置」填写 API 地址、密钥和模型 ID（仅存本机浏览器）"}</div>
+          <div class="small muted">${cfg.model ? `当前模型：${esc(cfg.model)}` : "请先到「设置」填写 API 地址、密钥和模型 ID"}</div>
           <div class="field"><textarea id="on-question" placeholder="输入公开医学知识问题（请勿包含个人病历）">${esc(o.question)}</textarea></div>
           ${o.busy ? `<div class="progress"></div>` : `<button class="btn primary" id="btn-on-ask">发送提问</button>`}
           ${o.status ? `<div class="small ocean">${esc(o.status)}</div>` : ""}
@@ -683,7 +702,15 @@
     const terms = state.kbQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const books = state.desk.records.filter((r) => r.kind === "资料" && (state.kbGroup === "全部" || r.group === state.kbGroup) && terms.every((t) => `${r.title} ${r.group} ${r.source} ${r.notes} ${r.tags}`.toLowerCase().includes(t)));
     return `
-      <button class="btn primary" data-new-rec="资料">＋ 新建知识笔记</button>
+      <div class="row wrap">
+        <button class="btn primary" style="flex:1;min-width:140px" data-new-rec="资料">＋ 新建知识笔记</button>
+        <label class="btn" style="cursor:pointer">📁 上传文件<input id="kb-file-in" type="file" style="display:none"></label>
+      </div>
+      <div class="card">
+        <div class="title-sm">导入微信公众号文章</div>
+        <div class="field"><input id="kb-wx-url" placeholder="粘贴 mp.weixin.qq.com 链接或公众号文章 HTML"></div>
+        <button class="btn" id="btn-kb-wx">自动提取文字与图片</button>
+      </div>
       <div class="card">
         <div class="field"><input id="kb-search" value="${esc(state.kbQuery)}" placeholder="搜索原文、标题与标签，空格分词"></div>
         <div class="chips">${["全部"].concat(D.bookGroups).map((g) => `<button class="chip ${state.kbGroup === g ? "active" : ""}" data-kb-g="${esc(g)}">${esc(g)}</button>`).join("")}</div>
@@ -703,11 +730,11 @@
     const cfg = state.desk.ai || {};
     return `
       <div class="card">
-        <div class="title-sm">AI 接口配置（仅存本机浏览器）</div>
+        <div class="title-sm">AI 接口配置</div>
         <form id="ai-form" class="col" style="gap:8px">
           <div class="field"><label>协议</label><select name="protocol">${["Chat Completions", "Gemini 原生", "Claude 原生"].map((p) => `<option ${cfg.protocol === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>
           <div class="field"><label>Base URL</label><input name="base" value="${esc(cfg.base || "")}" placeholder="https://api.siliconflow.cn/v1"></div>
-          <div class="field"><label>API Key</label><input name="key" type="password" value="${esc(cfg.key || "")}" placeholder="仅保存于当前浏览器 localStorage"></div>
+          <div class="field"><label>API Key</label><input name="key" type="password" value="${esc(cfg.key || "")}" placeholder="填写你的 API Key"></div>
           <div class="field"><label>模型 ID</label><input name="model" value="${esc(cfg.model || "")}" placeholder="如 deepseek-ai/DeepSeek-V3"></div>
           <button class="btn primary" type="submit">保存接口配置</button>
         </form>
@@ -723,7 +750,7 @@
       </div>
       <div class="card">
         <div class="title-sm">关于网页版 & 安卓版</div>
-        <div class="small muted">本网页版数据保存在浏览器 localStorage，不上传任何服务器。仅供合成数据学习演示，不能用于诊疗或正式处方。</div>
+        <div class="small muted">仅供合成数据学习演示，不能用于诊疗或正式处方。</div>
         <a class="btn" href="https://github.com/taoqiqi111/SmartHemodialysis/releases/latest" target="_blank" rel="noopener">📦 下载 Android 17 最新 APK</a>
       </div>`;
   }
@@ -886,6 +913,27 @@
         <div class="modal-footer">
           <button class="btn" id="rc-skip">仅保存用药</button>
           <button class="btn primary" style="min-height:40px" id="rc-save">保存并添加复查</button>
+        </div>
+      </div></div>`;
+    }
+    if (m.type === "labguide") {
+      const q = (m.query || "").trim().toLowerCase();
+      const cat = m.cat || "全部";
+      const cats = ["全部", "血常规", "电解质", "钙磷代谢", "营养炎症", "铁代谢", "充分性", "肾功能", "肝功能"];
+      const list = (D.labReferences || []).filter((x) => (cat === "全部" || x.category === cat) && (!q || `${x.name} ${x.aliases.join(" ")} ${x.range} ${x.high} ${x.low} ${x.fix}`.toLowerCase().includes(q)));
+      return `<div class="modal-backdrop"><div class="modal-sheet">
+        <div class="modal-header"><button class="btn ghost" id="m-close">✕</button><div class="grow bold">化验指标参考与异常解读</div></div>
+        <div class="modal-body">
+          <div class="field"><input id="lg-q" value="${esc(m.query || "")}" placeholder="搜索指标名（如 血小板 / 血钾 / Hb）"></div>
+          <div class="chips">${cats.map((c) => `<button class="chip ${cat === c ? "active" : ""}" data-lg-cat="${c}">${c}</button>`).join("")}</div>
+          ${list.map((info) => `<div class="card">
+            <div class="row wrap"><span class="pill p-ocean">${esc(info.category)}</span><span class="tiny muted">${esc(info.aliases.join(" / "))}</span></div>
+            <div class="title-sm">${esc(info.name)}</div>
+            <div class="small teal bold">参考值：${esc(info.range)}</div>
+            <div class="small peach">偏高原因：${esc(info.high)}</div>
+            <div class="small ocean">偏低原因：${esc(info.low)}</div>
+            <div class="small">排查与处理：${esc(info.fix)}</div>
+          </div>`).join("")}
         </div>
       </div></div>`;
     }
@@ -1180,6 +1228,43 @@
     // KB
     $("#kb-search")?.addEventListener("input", (e) => { state.kbQuery = e.target.value; renderKeepFocus("kb-search", e.target.selectionStart); });
     $$("[data-kb-g]").forEach((el) => el.addEventListener("click", () => { state.kbGroup = el.dataset.kbG; render(); }));
+    $("#kb-file-in")?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const ext = (file.name.split(".").pop() || "TXT").toUpperCase();
+      const title = file.name.replace(/\.[^.]+$/, "") || "导入资料";
+      if (/^(TXT|MD|CSV|JSON|XML|HTML|HTM)$/i.test(ext)) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          let text = String(reader.result || "");
+          if (/^HTML?$/i.test(ext)) text = text.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          state.desk.records.unshift({ id: uid(), owner: "", kind: "资料", title, group: "文献", date: today(), source: file.name, tags: ext, notes: text.slice(0, 45000) });
+          saveDesk(); showToast(`已识别 ${ext} 并加入知识库`); render();
+        };
+        reader.readAsText(file, "UTF-8");
+      } else {
+        state.desk.records.unshift({ id: uid(), owner: "", kind: "资料", title, group: "文献", date: today(), source: file.name, tags: ext, notes: `已登记 ${ext} 文件（${Math.round(file.size / 1024)} KB）。如需自动 OCR 提取 PDF/DOCX/图片正文，请使用 Android 版「上传文件」。` });
+        saveDesk(); showToast(`已识别 ${ext} 文件`); render();
+      }
+    });
+    $("#btn-kb-wx")?.addEventListener("click", () => {
+      const val = ($("#kb-wx-url")?.value || "").trim();
+      if (!val) return showToast("请粘贴公众号链接或文章内容");
+      if (/^https?:\/\/mp\.weixin\.qq\.com/i.test(val)) {
+        state.desk.records.unshift({ id: uid(), owner: "", kind: "资料", title: "微信公众号文章", group: "公众号", date: today(), source: val, tags: "公众号", notes: `来源链接：${val}\n浏览器因跨域限制无法直接抓取微信正文，请在 Android 版「知识库 → 读取公众号链接」中自动提取文字与图片，或直接复制正文粘贴到此框。` });
+        saveDesk(); showToast("已收藏公众号链接"); render();
+      } else {
+        const text = val.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        state.desk.records.unshift({ id: uid(), owner: "", kind: "资料", title: text.slice(0, 32) || "公众号文章", group: "公众号", date: today(), source: "", tags: "公众号", notes: text.slice(0, 45000) });
+        saveDesk(); showToast("已提取正文并加入知识库"); render();
+      }
+    });
+    $("#btn-lab-guide")?.addEventListener("click", () => { state.modal = { type: "labguide", query: "", cat: "全部" }; render(); });
+    $$("[data-guide-key]").forEach((el) => el.addEventListener("click", () => { state.modal = { type: "labguide", query: el.dataset.guideKey, cat: "全部" }; render(); }));
+    if (state.modal?.type === "labguide") {
+      $("#lg-q")?.addEventListener("input", (e) => { state.modal.query = e.target.value; renderKeepFocus("lg-q", e.target.selectionStart); });
+      $$("[data-lg-cat]").forEach((el) => el.addEventListener("click", () => { state.modal.cat = el.dataset.lgCat; render(); }));
+    }
 
     // Settings
     $("#ai-form")?.addEventListener("submit", (e) => {
