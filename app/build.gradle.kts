@@ -12,8 +12,8 @@ android {
         applicationId = "cn.hemo.desk.online"
         minSdk = 37
         targetSdk = 37
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 132
-        versionName = "0.3.2-online-preview"
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 133
+        versionName = "0.3.3-online-preview"
     }
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")

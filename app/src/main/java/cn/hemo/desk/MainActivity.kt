@@ -165,7 +165,9 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
                     "公开文献语义检索"->PublicRetrieval(d,::open)
                     "加密备份"->BackupScreen(vm,d)
+                    "化验指标数据库"->TextbookLabCatalog()
                     "知识库"->{
+                        ButtonBar("化验指标及参考范围数据库",Icons.Outlined.Search){push("化验指标数据库")}
                         ButtonBar("公共药品数据库 / 相互作用库",Icons.Outlined.Medication){push("公共药品数据库")}
                         ButtonBar("中文名称映射 / 复方拆解",Icons.Outlined.Medication){push("药品名称映射")}
                         ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}

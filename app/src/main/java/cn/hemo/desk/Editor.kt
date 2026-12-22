@@ -207,6 +207,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     val lab=kind=="化验"
+    var showTextbookLab by remember{mutableStateOf(false)}
     val doc=kind=="资料"
     var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=when(kind){"化验"->"化验报告";"透析"->"单次透析记录";"透析处方"->"透析处方记录";"通路"->"血管通路事件";"宣教"->"患者宣教记录";else->""},
         group=when(kind){"化验"->"未标明";"用药"->medGroups.first();"资料"->bookGroups.first();else->""},
@@ -312,6 +313,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         Field(when(kind){"用药"->"药名与规格";"复查"->"复查项目";"症状"->"症状";else->"标题"},r.title){r=r.copy(title=it,medication=if(kind=="用药"&&it!=r.title)MedicationPlan() else r.medication);confirm=false}
         when(kind){
             "化验"->{
+                OutlinedButton({showTextbookLab=true}){Text("教材指标参考库")}
                 Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it);confirm=false}
                 Label("每行一项：项目 数值 单位 | 参考范围 | 异常标记。例 Hb 100 g/L | 115–150 | ↓",13,Muted)
                 Field("项目 数值 单位（附加字段可省略）",input,true){input=it;confirm=false}
@@ -474,6 +476,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
         )
     }
+    if(showTextbookLab)TextbookLabDialog(onDismiss={showTextbookLab=false})
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{
