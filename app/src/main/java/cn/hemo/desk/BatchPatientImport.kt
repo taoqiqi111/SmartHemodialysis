@@ -14,17 +14,18 @@ import kotlinx.coroutines.launch
 data class RosterRow(val name:String,val number:String,val sex:String="",val age:String="",val schedule:String="")
 internal fun parseRoster(text:String):List<RosterRow>{
     val lines=text.lines().filter{it.isNotBlank()}
-    require(lines.size<=201){"每批最多200行"}
-    return lines.filterNot{it.split(Regex("[\\t|]")).firstOrNull()?.trim() in listOf("姓名","患者姓名")}.mapIndexed{i,line->
+    require(lines.size<=201){"每批最多200行，防止超大表格占用内存"}
+    val parsed=lines.filterNot{it.split(Regex("[\\t|]")).firstOrNull()?.trim() in listOf("姓名","患者姓名")}.mapIndexed{i,line->
         val c=line.split(Regex("[\\t|]")).map{it.trim()}
         require(c.size in 2..5&&c[0].isNotBlank()&&c[1].isNotBlank()){"第 "+(i+1)+" 行：请按姓名|患者ID|性别|年龄|班次填写"}
         val sex=c.getOrNull(2).orEmpty();val age=c.getOrNull(3).orEmpty().removeSuffix("岁")
         require(sex in listOf("","男","女")&&(age.isBlank()||(age.toIntOrNull()?:-1) in 0..150)){"第 "+(i+1)+" 行性别或年龄待核对"}
         RosterRow(c[0],c[1],sex,age,c.getOrNull(4).orEmpty())
-    }.also{require(it.isNotEmpty()){"无候选患者"}}
+    }
+    return parsed.take(8).also{require(it.isNotEmpty()){"无候选患者"}}
 }
 internal fun appendRoster(d:Desk,hospital:String,rows:List<RosterRow>):Desk{
-    require(hospital.isNotBlank()&&rows.isNotEmpty()&&rows.size<=200){"请选择医院和待导入患者"}
+    require(hospital.isNotBlank()&&rows.isNotEmpty()&&rows.size<=8){"每批只允许导入表格前8行，请重新选择"}
     var out=d
     for(r in rows){
         val link=HospitalIdentity(hospital.trim(),r.number)
@@ -65,14 +66,14 @@ internal fun appendRoster(d:Desk,hospital:String,rows:List<RosterRow>):Desk{
         Label("批量患者导入",18,bold=true)
         Label("首次使用自动下载约31MB OCR 模型；图片只在本机识别，不上传 OCR 服务。保存前必须逐行核对。",13,Muted)
         Field("患者 ID 所属医院（含院区）",hospital){hospital=it;verified=false;selected=emptySet()}
-        Label("支持有姓名、患者 ID 表头的表格图片，或粘贴每行 姓名|患者ID|性别|年龄|班次。不能使用样本号。",13,Muted)
+        Label("支持有姓名、患者 ID 表头的表格图片，或粘贴每行 姓名|患者ID|性别|年龄|班次。只导入前8行；不能使用样本号。",13,Muted)
         OutlinedButton({album.launch(arrayOf("image/*"))},enabled=!busy){Text("选择患者表格图片")}
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(progressText.isNotBlank())Label(progressText,13,Ocean)
         pages.forEach{Picture(it.bytes);Selection(it.originalRaw)}
         Field("待核对文本（可修改）",raw,true){raw=it;rows=emptyList();selected=emptySet();verified=false}
         OutlinedButton({
-            runCatching{parseRoster(raw)}.onSuccess{rows=it;selected=emptySet();verified=false;status="已解析 "+it.size+" 行，请逐项核对"}
+            runCatching{parseRoster(raw)}.onSuccess{rows=it;selected=emptySet();verified=false;status="已解析前 "+it.size+" 行；超过8行的内容不会导入，请逐项核对"}
                 .onFailure{rows=emptyList();selected=emptySet();status=it.message.orEmpty()}
         },enabled=!busy){Text("解析并预览")}
         if(status.isNotBlank())Label(status,13,Ocean)

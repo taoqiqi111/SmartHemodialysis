@@ -112,6 +112,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         ButtonBar("新建档案",Icons.Outlined.PersonAdd){push("新建档案")}
                         if(s.page=="患者"&&!archive){
                             OutlinedButton({push("批量导入患者")}){Text("批量导入患者")}
+                            OutlinedButton({push("随访表导入")}){Text("导入随访表（前8行、全部日期）")}
                             OutlinedButton({push("化验",mode="自动匹配")}){Text("识别化验单并匹配患者")}
                         }
                         val found=d.people.filter{it.archived==archive&&(it.name+it.code+it.schedule+it.hospitalIdentities.joinToString(" "){h->h.hospital+" "+h.patientNumber}).contains(search,true)}
@@ -125,6 +126,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         if(found.size>visible)OutlinedButton({visible+=40}){Text("加载更多（"+visible+" / "+found.size+"）")}
                     }
                     "批量导入患者"->BatchPatientImport(d){next->vm.write(next){notify("选中患者已建档");root("患者")}}
+                    "随访表导入"->FollowUpTableImport(d){next->vm.write(next){notify("已保存所选患者及全部日期随访");root("患者")}}
                     "新建档案","编辑档案"->PatientForm(p,collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}){a->
                         runCatching{d.upsert(a)}.onSuccess{vm.write(it){
                             if(a.archived)root("患者")else if(stack.dropLast(1).last().page=="选择患者")back()

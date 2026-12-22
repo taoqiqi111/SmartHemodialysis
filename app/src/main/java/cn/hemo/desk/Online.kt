@@ -485,7 +485,10 @@ data class WeChatArticle(
     val imageUrls:List<String>,
     val images:List<Page> = emptyList(),
     val rawHtml:String="",
-    val pdfHtml:String=""
+    val pdfHtml:String="",
+    val archiveWarnings:List<String> = emptyList(),
+    val downloadedImageCount:Int=0,
+    val downloadedImageBytes:Long=0L
 )
 
 private fun unescapeHtmlEntities(s:String):String=s
@@ -496,7 +499,12 @@ private fun unescapeHtmlEntities(s:String):String=s
     .replace("&#39;","'")
     .replace("&amp;","&")
 
-private fun sanitizeWeChatHtml(rawContent:String,title:String,account:String):String{
+private fun sanitizeWeChatHtml(rawContent:String,title:String,account:String,sourceStyles:String=""):String{
+    val safeStyles=sourceStyles.replace(Regex("(?is)</?style[^>]*>"),"")
+        .replace(Regex("(?is)@import\\s+[^;]+;"),"")
+        .replace(Regex("(?i)expression\\s*\\("),"blocked(")
+        .replace(Regex("(?i)javascript:"),"")
+        .take(512000)
     val safeBody=rawContent
         .replace(Regex("(?is)<script[^>]*>.*?</script>"),"")
         .replace(Regex("(?is)<iframe[^>]*>.*?</iframe>"),"")
@@ -511,6 +519,7 @@ private fun sanitizeWeChatHtml(rawContent:String,title:String,account:String):St
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<style id="wx-source-style">$safeStyles</style>
 <style>
   html,body{margin:0;padding:0;background:#fff;color:#222;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%;}
   .wx-wrap{padding:14px 16px 28px;overflow-wrap:break-word;word-wrap:break-word;}
@@ -546,16 +555,17 @@ fun parseWeChatHtml(html:String):WeChatArticle{
         val after=html.substring(startIdx)
         val bodyStart=after.indexOf('>').let{if(it>=0) after.substring(it+1) else after}
         val endMarkers=listOf("id=\"js_pc_qr_code\"","id=\"js_tags\"","id=\"content_bottom_area\"","id=\"js_tags_preview_toast\"")
-        val endIdx=endMarkers.map{bodyStart.indexOf(it)}.filter{it>0}.minOrNull()?:minOf(bodyStart.length,200000)
+        val endIdx=endMarkers.map{bodyStart.indexOf(it)}.filter{it>0}.minOrNull()?:minOf(bodyStart.length,8_000_000)
         bodyStart.substring(0,endIdx)
     }else html
-    val imgUrls=Regex("""(?:data-src|src)=["'](https?://mmbiz\.qpic\.cn/[^"']+|//mmbiz\.qpic\.cn/[^"']+)["']""",RegexOption.IGNORE_CASE)
+    val allImageUrls=Regex("""(?:data-src|src)=["'](https?://(?:mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|wx\.qlogo\.cn)/[^"']+|//(?:mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|wx\.qlogo\.cn)/[^"']+)["']""",RegexOption.IGNORE_CASE)
         .findAll(rawContent)
         .map{m->val u=m.groupValues[1];if(u.startsWith("//"))"https:$u" else u}
         .map{unescapeHtmlEntities(it)}
         .distinct()
-        .take(20)
         .toList()
+    val imgUrls=allImageUrls.take(120)
+    val imageWarnings=if(allImageUrls.size>120)listOf("文章图片超过120张，超出部分未归档")else emptyList()
     val text=rawContent
         .replace(Regex("(?is)<script[^>]*>.*?</script>")," ")
         .replace(Regex("(?is)<style[^>]*>.*?</style>")," ")
@@ -565,8 +575,9 @@ fun parseWeChatHtml(html:String):WeChatArticle{
         .lines().map{it.replace(Regex("\\s+")," ").trim()}.filter{it.length>1}.joinToString("\n")
     if(text.isBlank() && imgUrls.isEmpty()) throw OnlineError("未从该链接提取到正文，可能需登录或已删稿，请改用截图识别")
     val finalTitle=title.ifBlank{"微信公众号文章"}
-    val rich=sanitizeWeChatHtml(rawContent,finalTitle,account)
-    return WeChatArticle(finalTitle,account,text,imgUrls,rawHtml=rich)
+    val sourceStyles=Regex("""(?is)<style[^>]*>(.*?)</style>""").findAll(html).joinToString("\n"){it.groupValues[1]}.take(512000)
+    val rich=sanitizeWeChatHtml(rawContent,finalTitle,account,sourceStyles)
+    return WeChatArticle(finalTitle,account,text,imgUrls,rawHtml=rich,archiveWarnings=imageWarnings)
 }
 
 suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatchers.IO){
@@ -599,46 +610,66 @@ suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatch
     val article=parseWeChatHtml(html)
     val pages=mutableListOf<Page>()
     var inlinedHtml=article.rawHtml
+    var totalImageBytes=0L
+    var downloaded=0
+    val warnings=article.archiveWarnings.toMutableList()
+    val maxImageBytes=16L*1024*1024
     for(imgUrl in article.imageUrls){
         ensureActive()
-        runCatching{
+        if(downloaded>=120||totalImageBytes>=maxImageBytes){
+            warnings+="已达到图片归档上限（120张/16MB），其余图片未下载"
+            break
+        }
+        var image:ByteArray?=null
+        var mimeType=""
+        var failure="下载失败"
+        for(attempt in 0..1){
             val ic=URI(imgUrl).toURL().openConnection() as HttpURLConnection
             try{
-                ic.connectTimeout=10000
-                ic.readTimeout=15000
+                ic.connectTimeout=10000;ic.readTimeout=20000;ic.instanceFollowRedirects=true
                 ic.setRequestProperty("Referer","https://mp.weixin.qq.com/")
                 ic.setRequestProperty("User-Agent","Mozilla/5.0")
-                if(ic.responseCode in 200..299){
-                    val out=ByteArrayOutputStream()
-                    ic.inputStream.use{inp->
-                        val buf=ByteArray(8192)
-                        while(true){
-                            ensureActive()
-                            val n=inp.read(buf)
-                            if(n<0) break
-                            if(out.size()+n>4_000_000) error("img too large")
-                            out.write(buf,0,n)
-                        }
-                    }
-                    val b=out.toByteArray()
-                    if(b.size>1024){
-                        if(pages.size<6) pages+=Page(bytes=b,raw="")
-                        val mime=when{
-                            b.size>=8 && b[0]==0x89.toByte() && b[1]=='P'.code.toByte()->"image/png"
-                            b.size>=3 && b[0]=='G'.code.toByte() && b[1]=='I'.code.toByte()->"image/gif"
-                            b.size>=12 && b[8]=='W'.code.toByte() && b[9]=='E'.code.toByte()->"image/webp"
-                            else->"image/jpeg"
-                        }
-                        val dataUri="data:$mime;base64,"+java.util.Base64.getEncoder().encodeToString(b)
-                        inlinedHtml=inlinedHtml
-                            .replace(imgUrl,dataUri)
-                            .replace(imgUrl.replace("&","&amp;"),dataUri)
+                val status=ic.responseCode
+                if(status !in 200..299)throw OnlineError("HTTP "+status)
+                val limit=minOf(4L*1024*1024,maxImageBytes-totalImageBytes)
+                if(ic.contentLengthLong>limit)throw OnlineError("图片超过单张/总量限制")
+                val out=ByteArrayOutputStream()
+                ic.inputStream.use{inp->
+                    val buf=ByteArray(8192)
+                    while(true){
+                        ensureActive()
+                        val n=inp.read(buf);if(n<0)break
+                        if(out.size()+n>limit)throw OnlineError("图片超过归档容量")
+                        out.write(buf,0,n)
                     }
                 }
-            }finally{ic.disconnect()}
+                val bytes=out.toByteArray()
+                if(bytes.size<=1024)throw OnlineError("图片内容为空")
+                mimeType=ic.contentType.orEmpty().substringBefore(";").lowercase()
+                if(mimeType.isNotBlank()&&mimeType !in listOf("image/png","image/jpeg","image/jpg","image/gif","image/webp","image/avif","application/octet-stream","binary/octet-stream"))
+                    throw OnlineError("返回内容不是受支持的图片")
+                image=bytes
+                break
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){failure=e.message?.take(60)?:failure}
+            finally{ic.disconnect()}
+            if(attempt==0)delay(350)
         }
+        val b=image
+        if(b==null){warnings+="有图片未能归档："+failure;continue}
+        totalImageBytes+=b.size;downloaded++
+        if(pages.size<6)pages+=Page(bytes=b,raw="")
+        val mime=when{
+            mimeType.startsWith("image/")->if(mimeType=="image/jpg")"image/jpeg" else mimeType
+            b.size>=8&&b[0]==0x89.toByte()&&b[1]=='P'.code.toByte()->"image/png"
+            b.size>=3&&b[0]=='G'.code.toByte()&&b[1]=='I'.code.toByte()->"image/gif"
+            b.size>=12&&b[8]=='W'.code.toByte()&&b[9]=='E'.code.toByte()->"image/webp"
+            else->"image/jpeg"
+        }
+        val dataUri="data:"+mime+";base64,"+java.util.Base64.getEncoder().encodeToString(b)
+        inlinedHtml=inlinedHtml.replace(imgUrl,dataUri).replace(imgUrl.replace("&","&amp;"),dataUri)
     }
-    article.copy(images=pages,pdfHtml=inlinedHtml)
+    article.copy(images=pages,pdfHtml=inlinedHtml,archiveWarnings=warnings,downloadedImageCount=downloaded,downloadedImageBytes=totalImageBytes)
 }
 fun Channel.headers():Map<String,String>{
     if(key.isBlank()||key.any{it.code !in 33..126})throw OnlineError("请填写有效的 API Key")

@@ -110,7 +110,7 @@ fun parsePatientInfo(raw:String,current:Patient,currentReview:DialysisReview):Pa
     }
     raw.lines().map{it.trim()}.filter{it.isNotBlank()}.forEach{line->
         valueAfter(line,"患者姓名","姓名")?.let{v->
-            val clean=v.split(Regex("""\s+(?:性别|年龄|床号|编号|ID)""")).first().trim()
+            val clean=v.split(Regex("""\s+(?:患者ID|医院ID|病人ID|性别|年龄|床号|编号|ID)""")).first().trim()
             if(clean.isNotBlank()){p=p.copy(name=clean.take(40));count++}
         }
         if(line.contains("性别")){

@@ -19,6 +19,7 @@ internal object PaddleOcrModels {
     private const val detSha="d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
     private const val recSha="5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
     private const val configSha="ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
+    private val verified=mutableMapOf<String,Long>()
     private val files=listOf(
         PaddleModelFile("det.onnx","https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx",9_880_512,detSha),
         PaddleModelFile("rec.onnx","https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx",21_159_378,recSha),
@@ -33,7 +34,14 @@ internal object PaddleOcrModels {
         }
         return md.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
     }
-    private fun valid(file:File,spec:PaddleModelFile)=file.isFile&&file.length()==spec.bytes&&runCatching{digest(file)==spec.sha256}.getOrDefault(false)
+    @Synchronized private fun valid(file:File,spec:PaddleModelFile):Boolean{
+        if(!file.isFile||file.length()!=spec.bytes){verified.remove(spec.name);return false}
+        val modified=file.lastModified()
+        if(verified[spec.name]==modified)return true
+        val ok=runCatching{digest(file)==spec.sha256}.getOrDefault(false)
+        if(ok)verified[spec.name]=modified else verified.remove(spec.name)
+        return ok
+    }
     fun isInstalled(c:Context):Boolean{
         val d=dir(c)
         return files.all{valid(File(d,it.name),it)}
@@ -65,6 +73,7 @@ internal object PaddleOcrModels {
             require(length<0||length==spec.bytes){"模型文件大小与清单不符"}
             val md=MessageDigest.getInstance("SHA-256")
             var count=0L
+            var lastProgress=0L
             FileOutputStream(temp).use{out->
                 connection.inputStream.use{input->
                     val buf=ByteArray(32*1024)
@@ -74,7 +83,7 @@ internal object PaddleOcrModels {
                         count+=n
                         require(count<=spec.bytes){"模型文件超过预期大小"}
                         md.update(buf,0,n);out.write(buf,0,n)
-                        onProgress(count,spec.bytes)
+                        if(count-lastProgress>=512*1024||count==spec.bytes){onProgress(count,spec.bytes);lastProgress=count}
                     }
                 }
                 out.flush();out.fd.sync()
@@ -87,6 +96,6 @@ internal object PaddleOcrModels {
         }catch(t:Throwable){temp.delete();throw t}
         finally{connection.disconnect()}
     }
-    fun clear(c:Context){val d=File(c.filesDir,relativeDir);check(!d.exists()||d.deleteRecursively()){"无法清除 OCR 模型"}}
+    @Synchronized fun clear(c:Context){val d=File(c.filesDir,relativeDir);check(!d.exists()||d.deleteRecursively()){"无法清除 OCR 模型"};verified.clear()}
     fun sizeLabel()="约31.2 MB（首次下载一次）"
 }

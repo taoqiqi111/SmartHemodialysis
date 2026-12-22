@@ -274,7 +274,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     mixedReport=mixedLabIdentity(result.map{labDraft(it.originalRaw.ifBlank{it.raw}).metadata})
                     if(mixedReport)warning+=" 多张图片身份或采样日期冲突，禁止保存，请重新选择同一报告。"
                     input=parsed.rows.joinToString("\n",transform=::labLine)
-                    r=r.copy(labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
+                    val inferred=parsed.category
+                    r=r.copy(group=if(r.group.isBlank()||r.group=="未标明"||r.group=="未分类")inferred else r.group,labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
+                    if(inferred=="待人工确认"||inferred=="未分类")warning+=" 化验类型未能可靠判断，请人工选择。"
+                    else warning+=" 自动识别化验类型："+inferred+"。"
                     warning+=" 已提取 "+parsed.rows.size+" 项，"+parsed.unmatched+" 个疑似项目未解析或重复；请核对原图全部项目。"
                     if(parsed.rows.size<labDraft(combinePages(pages.map{it.originalRaw})).rows.size)warning+=" 原始识别顺序另有候选项，请查看识别文字核对，未自动合并。"
                     if(parsed.metadata.sampleDate.isBlank())warning+=" 未确认采样日期，请手动核对。"
@@ -350,20 +353,18 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     title=art.title.take(80),
                     group="公众号",
                     source=wechatUrl.trim(),
-                    tags=listOf("公众号",art.account,"PDF").filter{it.isNotBlank()}.distinct().joinToString(" · "),
-                    notes=art.text.take(40000),
-                    richHtml=art.rawHtml.take(250000),
+                    tags=listOf("公众号",art.account,"PDF").plus(if(art.archiveWarnings.isNotEmpty())listOf("部分归档")else emptyList()).filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                    notes=art.text.take(200000),
+                    richHtml=art.pdfHtml.ifBlank{art.rawHtml}.take(30_000_000),
                     pdfFile=pdfPair?.first.orEmpty(),
                     documentInfo=r.documentInfo.copy(
                         format=if(pdfPair!=null)"公众号 PDF" else "公众号原排版",
-                        completeness=if(pdfPair!=null)"共 ${pdfPair.second} 页 · 含原排版与图片" else "已保留原排版（PDF 转换失败可打开后重试）"
+                        completeness=(if(pdfPair!=null)"共 ${pdfPair.second} 页" else "已保留原排版")+" · 已归档图片 "+art.downloadedImageCount+" 张 / "+(art.downloadedImageBytes/1024)+" KB"+if(art.archiveWarnings.isNotEmpty())" · 部分图片未归档" else " · 图片归档完成"
                     )
                 )
-                warning=if(pdfPair!=null){
-                    "已转为 PDF（共 ${pdfPair.second} 页，保留原排版与配图）"
-                }else{
-                    "文章已保存为原排版（转 PDF 失败：${pdfRes.exceptionOrNull()?.message?.take(40)?:""}）"
-                }
+                warning=(if(pdfPair!=null)"已转为 PDF（共 ${pdfPair.second} 页）" else "文章原排版已保存，PDF 转换失败："+(pdfRes.exceptionOrNull()?.message?.take(40)?:"") )+
+                    "；图片已归档 "+art.downloadedImageCount+" 张 / "+(art.downloadedImageBytes/1024)+" KB"+
+                    if(art.archiveWarnings.isNotEmpty())"；注意："+art.archiveWarnings.distinct().joinToString("；") else "；图片归档完成"
                 confirm=false
             }catch(e:CancellationException){throw e}
             catch(e:Exception){warning=explain(e)}

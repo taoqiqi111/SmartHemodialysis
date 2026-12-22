@@ -27,7 +27,7 @@ import javax.xml.parsers.SAXParserFactory
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="",val originalRaw:String="")
+data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="",val originalRaw:String="",val cells:List<LabOcrBox> = emptyList())
 data class ImportedDocument(val title:String,val format:String,val text:String,val pages:List<Page> = emptyList(),val error:String="",val pdfFile:String="",val pageCount:Int=0)
 
 private fun readUriBytes(c:Context,uri:Uri,maxBytes:Int=50*1024*1024):ByteArray{
@@ -135,8 +135,8 @@ private fun labOcrText(vision:com.google.mlkit.vision.text.Text,width:Int):Strin
 }
 
 
-private suspend fun recognizeWithMlKit(
-    bitmap:Bitmap,labTable:Boolean,rosterTable:Boolean,onRaw:(String)->Unit
+internal suspend fun recognizeWithMlKit(
+    bitmap:Bitmap,labTable:Boolean,rosterTable:Boolean,onRaw:(String)->Unit,onCells:(List<LabOcrBox>)->Unit
 ):String{
     val reader=TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
     try{
@@ -147,16 +147,18 @@ private suspend fun recognizeWithMlKit(
                 .addOnCanceledListener{co.cancel()}
         }
         onRaw(vision.text)
-        return if(rosterTable){
-            val cells=vision.textBlocks.flatMap{it.lines}.mapNotNull{line->line.boundingBox?.let{b->LabOcrBox(line.text,b.left,b.top,b.right,b.bottom)}}
-            reconstructRoster(cells)
-        }else if(labTable)labOcrText(vision,bitmap.width) else extractStructuredText(vision,bitmap.width)
+        val cells=vision.textBlocks.flatMap{it.lines}.flatMap{line->
+            val parts=line.elements.mapNotNull{e->e.boundingBox?.let{b->LabOcrBox(e.text,b.left,b.top,b.right,b.bottom)}}
+            if(parts.isNotEmpty())parts else listOfNotNull(line.boundingBox?.let{b->LabOcrBox(line.text,b.left,b.top,b.right,b.bottom)})
+        }
+        onCells(cells)
+        return if(rosterTable)reconstructRoster(cells) else if(labTable)labOcrText(vision,bitmap.width) else extractStructuredText(vision,bitmap.width)
     }finally{reader.close()}
 }
 
 private suspend fun recognizeBitmap(
     context:Context,bitmap:Bitmap,labTable:Boolean=false,rosterTable:Boolean=false,
-    onRaw:(String)->Unit={},onWarning:(String)->Unit={},onProgress:suspend(String)->Unit={}
+    onRaw:(String)->Unit={},onCells:(List<LabOcrBox>)->Unit={},onWarning:(String)->Unit={},onProgress:suspend(String)->Unit={}
 ):Result<String>{
     val primary=runCatching{
         onProgress("准备 PaddleOCR PP-OCRv6-small 模型")
@@ -173,6 +175,7 @@ private suspend fun recognizeBitmap(
         }
         val raw=result.results.joinToString("\n"){it.text}.trim()
         onRaw(raw)
+        onCells(cells)
         val low=result.results.count{it.confidence<0.75f}
         if(low>0)onWarning("PaddleOCR 有 "+low+" 行置信度低于0.75，请重点核对小数点、单位和患者身份。")
         onProgress("PaddleOCR 本机识别完成，正在整理表格")
@@ -188,7 +191,7 @@ private suspend fun recognizeBitmap(
     val reason=primary.exceptionOrNull()?.message?.take(80)?:"模型加载失败"
     onWarning("PaddleOCR 未成功（"+reason+"），已回退至 Google ML Kit 本机识别。")
     onProgress("正在使用 ML Kit 备用识别")
-    val fallback=runCatching{recognizeWithMlKit(bitmap,labTable,rosterTable,onRaw)}
+    val fallback=runCatching{recognizeWithMlKit(bitmap,labTable,rosterTable,onRaw,onCells)}
     return if(fallback.isSuccess)fallback else Result.failure(
         IllegalStateException("PaddleOCR："+reason+"；ML Kit："+(fallback.exceptionOrNull()?.message?: "识别失败"))
     )
@@ -208,8 +211,9 @@ suspend fun scan(
     }
     var original=""
     var engineWarning=""
+    var ocrCells=emptyList<LabOcrBox>()
     val job=try{
-        recognizeBitmap(c,bitmap,labTable,rosterTable,{original=it},{engineWarning=it},{message->
+        recognizeBitmap(c,bitmap,labTable,rosterTable,{original=it},{ocrCells=it},{engineWarning=it},{message->
             withContext(Dispatchers.Main){onProgress(message)}
         })
     }finally{
@@ -223,7 +227,7 @@ suspend fun scan(
         else->""
     }
     val quality=if(minOf(width,height)<600)"图片分辨率偏低，请核对小数点、单位及身份字段" else ""
-    Page(bytes=bytes,raw=job.getOrDefault(""),error=listOf(err,quality,engineWarning).filter{it.isNotBlank()}.joinToString("；"),originalRaw=original)
+    Page(bytes=bytes,raw=job.getOrDefault(""),error=listOf(err,quality,engineWarning).filter{it.isNotBlank()}.joinToString("；"),originalRaw=original,cells=ocrCells)
 }
 
 private fun parseDocxText(data:ByteArray):String{
