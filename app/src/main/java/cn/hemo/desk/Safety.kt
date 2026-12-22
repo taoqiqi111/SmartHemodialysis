@@ -59,8 +59,7 @@ fun canonicalLab(name:String):String{
 }
 
 private fun parseNumeric(raw:String):Double?{
-    val cleaned=raw.trim().replace(Regex("^[<>≤≥~≈]"),"").replace(",","")
-    return cleaned.toDoubleOrNull()?.takeIf{it.isFinite()}
+    return raw.trim().toDoubleOrNull()?.takeIf{it.isFinite()}
 }
 
 fun latestLabValue(records:List<Record>,canonical:String):Pair<ResultRow,String>?{
@@ -74,17 +73,17 @@ fun latestLabValue(records:List<Record>,canonical:String):Pair<ResultRow,String>
 
 private fun normalizeHb(row:ResultRow):Double?{
     val v=parseNumeric(row.value)?:return null
-    return if(row.unit.equals("g/dL",true)) v*10.0 else v
+    return when(row.unit.trim().lowercase()){"g/dl"->v*10.0;"g/l"->v;else->null}
 }
 
 private fun normalizeP(row:ResultRow):Double?{
     val v=parseNumeric(row.value)?:return null
-    return if(row.unit.contains("mg",true)) v*0.323 else v
+    return when(row.unit.trim().lowercase()){"mg/dl"->v*0.323;"mmol/l"->v;else->null}
 }
 
 private fun normalizeCa(row:ResultRow):Double?{
     val v=parseNumeric(row.value)?:return null
-    return if(row.unit.contains("mg",true)) v*0.25 else v
+    return when(row.unit.trim().lowercase()){"mg/dl"->v*0.25;"mmol/l"->v;else->null}
 }
 
 private fun evalStatus(v:Double?,low:Double,high:Double):String=when{
@@ -118,24 +117,39 @@ fun coreMetricsGrid(records:List<Record>):List<CoreMetric>{
     }
 }
 
+private fun strictLab(row:ResultRow,vararg units:String):Double? = if(units.any{row.unit.trim().equals(it,true)})parseNumeric(row.value) else null
+
 fun evaluateMedicationSafety(records:List<Record>,extraMed:Record?=null):List<SafetyAlert>{
-    val activeMeds=(records.filter{it.kind=="用药"&&!it.done}+listOfNotNull(extraMed)).distinctBy{it.id}
+    val activeMeds=(listOfNotNull(extraMed)+records.filter{it.kind=="用药"&&it.id!=extraMed?.id}).distinctBy{it.id}.filter{!it.done}
     if(activeMeds.isEmpty()) return emptyList()
     val alerts=mutableListOf<SafetyAlert>()
 
     val hb=latestLabValue(records,"Hb")?.let{normalizeHb(it.first) to it.second}
-    val k=latestLabValue(records,"K")?.let{parseNumeric(it.first.value) to it.second}
+    val k=latestLabValue(records,"K")?.let{strictLab(it.first,"mmol/L") to it.second}
     val ca=latestLabValue(records,"Ca")?.let{normalizeCa(it.first) to it.second}
     val p=latestLabValue(records,"P")?.let{normalizeP(it.first) to it.second}
-    val alt=latestLabValue(records,"ALT")?.let{parseNumeric(it.first.value) to it.second}
-    val ast=latestLabValue(records,"AST")?.let{parseNumeric(it.first.value) to it.second}
-    val tbil=latestLabValue(records,"TBil")?.let{parseNumeric(it.first.value) to it.second}
-    val sf=latestLabValue(records,"SF")?.let{parseNumeric(it.first.value) to it.second}
-    val plt=latestLabValue(records,"PLT")?.let{parseNumeric(it.first.value) to it.second}
+    val alt=latestLabValue(records,"ALT")?.let{strictLab(it.first,"U/L","IU/L") to it.second}
+    val ast=latestLabValue(records,"AST")?.let{strictLab(it.first,"U/L","IU/L") to it.second}
+    val tbil=latestLabValue(records,"TBil")?.let{strictLab(it.first,"μmol/L","µmol/L","umol/L") to it.second}
+    val sf=latestLabValue(records,"SF")?.let{strictLab(it.first,"ng/mL","μg/L","µg/L","ug/L") to it.second}
+    val plt=latestLabValue(records,"PLT")?.let{strictLab(it.first,"10^9/L","×10^9/L","10⁹/L","×10⁹/L","10*9/L") to it.second}
 
     fun has(med:Record,vararg terms:String)=terms.any{med.title.contains(it,true)||med.notes.contains(it,true)}
 
     activeMeds.forEach{med->
+        val required=when{
+            has(med,"他汀","atorvastatin","rosuvastatin","statin")->listOf("ALT" to alt?.first,"AST" to ast?.first)
+            has(med,"西那卡塞","cinacalcet")->listOf("Ca" to ca?.first)
+            has(med,"骨化三醇","calcitriol","帕立骨化醇","碳酸钙","calcium carbonate")->listOf("Ca" to ca?.first,"P" to p?.first)
+            has(med,"沙坦","普利","valsartan","irbesartan","benazepril","螺内酯","spironolactone")->listOf("K" to k?.first)
+            has(med,"促红素","epo","罗沙司他","roxadustat")->listOf("Hb" to hb?.first)
+            has(med,"蔗糖铁","iron sucrose","铁注射")->listOf("SF" to sf?.first)
+            has(med,"肝素","heparin","enoxaparin","依诺肝素","那屈肝素","达肝素")->listOf("PLT" to plt?.first)
+            else->emptyList()
+        }
+        val missing=required.filter{it.second==null}.map{it.first}
+        if(missing.isNotEmpty())alerts+=SafetyAlert(AlertLevel.INFO,"监测资料不足",med.title,missing.joinToString("、"),"缺少有效数值或单位，无法完成规则检查。")
+        if(required.isEmpty())alerts+=SafetyAlert(AlertLevel.INFO,"药物规则覆盖不足",med.title,"暂无对应演示规则","请核实实际说明书及相互作用。")
         // Statins + Liver injury
         if(has(med,"他汀","atorvastatin","rosuvastatin","statin")){
             val altV=alt?.first
@@ -143,7 +157,7 @@ fun evaluateMedicationSafety(records:List<Record>,extraMed:Record?=null):List<Sa
             if((altV!=null&&altV>=120.0)||(astV!=null&&astV>=120.0)){
                 alerts+=SafetyAlert(
                     AlertLevel.HIGH,
-                    "肝酶显著升高（≥3×正常上限）",
+                    "肝酶达到演示筛查阈值（120 U/L）",
                     med.title,
                     listOfNotNull(altV?.let{"ALT $it"},astV?.let{"AST $it"},tbil?.first?.let{"TBil $it"}).joinToString(" · "),
                     "建议结合症状与肝病史复核是否暂停或减量，并排查急性肝损伤原因（需医生审核确认）。"
@@ -151,7 +165,7 @@ fun evaluateMedicationSafety(records:List<Record>,extraMed:Record?=null):List<Sa
             }else if((altV!=null&&altV>40.0)||(astV!=null&&astV>40.0)){
                 alerts+=SafetyAlert(
                     AlertLevel.CAUTION,
-                    "肝酶轻度异常，建议动态复查",
+                    "肝酶超过演示筛查值（40 U/L），核对实际参考范围",
                     med.title,
                     listOfNotNull(altV?.let{"ALT $it"},astV?.let{"AST $it"}).joinToString(" · "),
                     "注意监测肝功能趋势，关注肌痛/乏力等不良反应。"
@@ -379,4 +393,5 @@ fun deltaSummary(previous:Double?,current:Double?):String{
     return "$sign${"%.2f".format(diff).trimEnd('0').trimEnd('.')}"
 }
 
-fun targetDateAfter(days:Long):String=LocalDate.now().plusDays(days).toString()
+fun targetDateAfter(days:Long,anchor:String=today()):String=LocalDate.parse(anchor).plusDays(days).toString()
+

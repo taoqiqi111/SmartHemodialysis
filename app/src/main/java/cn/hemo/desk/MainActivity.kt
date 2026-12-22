@@ -114,6 +114,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}.onFailure{notify(it.message.orEmpty())}
                     }
                     "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
+                    "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")})
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         vm.write(d.save(change)){back()}
                     })
@@ -156,6 +157,11 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         var group by remember{mutableStateOf("全部")}
                         Choices(listOf("全部")+bookGroups,group){group=it}
                         val books=excerpts(d.records,q).filter{group=="全部"||it.group==group}
+                        if(q.isNotBlank()){
+                            Group("相关原文片段")
+                            EvidenceResults(remember(d.records,q,group){findEvidence(d.records.filter{group=="全部"||it.group==group},q,6)},::open)
+                            Group("匹配资料")
+                        }
                         if(books.isEmpty())Empty("暂无匹配资料。支持通过系统分享导入单张图片或文字。")
                         books.forEach{r->CardArea{
                             Pill(r.group)
@@ -186,3 +192,4 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
     }
     if(vm.busy)androidx.compose.ui.window.Dialog(onDismissRequest={}){CircularProgressIndicator()}
 }
+

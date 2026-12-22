@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.*
             }
         }
     }
+    ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
     Choices(kinds+listOf("时间轴"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
@@ -154,3 +155,4 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
     if(r.kind=="复查"||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
     OutlinedButton(edit,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("编辑记录")}
 }
+

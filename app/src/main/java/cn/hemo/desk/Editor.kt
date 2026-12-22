@@ -305,7 +305,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                         Text("在线查说明书")
                     }
                 }
-                if(r.title.isNotBlank()&&patientRecords.isNotEmpty()){
+                if(r.title.isNotBlank()){
                     val liveAlerts=remember(r.title,r.notes,patientRecords){evaluateMedicationSafety(patientRecords,r)}
                     if(liveAlerts.isNotEmpty()){
                         HorizontalDivider(color=Edge)
@@ -377,7 +377,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                                 pendingRechecks=pendingRechecks.mapIndexed{j,x->if(j==i)x.copy(checked=checked) else x}
                             })
                             Column(Modifier.weight(1f)){
-                                Label("${item.title}（${targetDateAfter(item.daysLater)}）",14,Ink,true)
+                                Label("${item.title}（${targetDateAfter(item.daysLater,if(existing==null)outRec.date else today())}）",14,Ink,true)
                                 Label(item.reason,12,Muted)
                             }
                         }
@@ -387,10 +387,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             confirmButton={
                 TextButton({
                     val extras=pendingRechecks.filter{it.checked}.map{
-                        Record(owner=owner,kind="复查",title=it.title,date=targetDateAfter(it.daysLater),notes="由用药「${outRec.title}」自动建议：${it.reason}")
+                        Record(owner=owner,kind="复查",title=it.title,date=targetDateAfter(it.daysLater,if(existing==null)outRec.date else today()),notes="由用药「${outRec.title}」演示规则建议：${it.reason}",source="med:"+outRec.id)
                     }
                     pendingRecheckOut=null
-                    submit(outRec,outPics,extras)
+                    submit(outRec,outPics,extras.filterNot{new->patientRecords.any{old->old.kind=="复查"&&!old.done&&old.source==new.source&&old.title==new.title&&old.date==new.date}})
                 }){Text("保存并添加复查")}
             },
             dismissButton={
@@ -407,7 +407,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             val out=r.copy(rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
-            if(kind=="用药"&&existing==null){
+            if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date)){
+                require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}
                 val suggested=suggestRechecksForMed(out.title)
                 if(suggested.isNotEmpty()){
                     pendingRecheckOut=out to pics
@@ -426,3 +427,4 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         if(show)androidx.compose.foundation.text.selection.SelectionContainer{Label(raw,14)}
     }
 }
+
