@@ -105,4 +105,21 @@ class DeskTest {
         assertTrue(suggestRechecksForMed("盐酸西那卡塞").size>=2)
         assertEquals("Hb",canonicalLab("HGB"))
     }
+    @Test fun hospitalTwoColumnLabReport(){
+        val raw="""
+            江苏省苏北人民医院医学检验科报告单
+            1 红细胞* 3.92 3.8-5.1 10^12/L 13 嗜酸细胞百分比 2.5 0.4-8.0 %
+            2 血红蛋白* 115 115-150 g/L
+            20 血小板* 377 ↑ 125-350 10^9/L
+            采样时间：2026-08-04 08:18
+        """.trimIndent()
+        val out=suggestions(raw)
+        assertTrue(out.contains("红细胞 3.92 10^12/L"))
+        assertTrue(out.contains("嗜酸细胞百分比 2.5 %"))
+        assertTrue(out.contains("血红蛋白 115 g/L"))
+        assertTrue(out.contains("血小板 377 10^9/L"))
+        assertEquals("2026-08-04",extractLabHeaderDate(raw))
+        assertNotNull(findLabReference("血小板"))
+        assertTrue(labReferenceList.size>=34)
+    }
 }
