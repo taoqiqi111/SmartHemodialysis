@@ -13,14 +13,14 @@ def screenshot(name):
     Path('checks/'+name+'.png').write_bytes(sp.check_output(['adb','exec-out','screencap','-p']))
 
 def find(label, click=False):
-    for attempt in range(10):
+    for attempt in range(20):
         time.sleep(1)
         shell('uiautomator','dump','/sdcard/ui.xml')
         if not shell("ls /sdcard/ui.xml 2>/dev/null || true"):
             continue
         raw=shell('cat','/sdcard/ui.xml')
         root=ET.fromstring(raw)
-        if ("System UI isn" in raw or "Process system isn" in raw) and "Wait" in raw:
+        if "isn't responding" in raw.lower() and "Wait" in raw:
             for el in root.iter("node"):
                 if el.get("text")=="Wait":
                     x,y,u,v=map(int,re.findall(r"\d+",el.get("bounds")))
@@ -38,6 +38,11 @@ def find(label, click=False):
     screenshot('failure')
     print([a.get('text') for a in root.iter('node') if a.get('text')])
     raise RuntimeError('Missing '+label)
+
+def scroll_to_top():
+    for _ in range(3):
+        shell('input','swipe','360','300','360','1450','300')
+        time.sleep(0.3)
 
 def start():
     shell('am','start','-W','-n',pkg+'/cn.hemo.desk.MainActivity')
@@ -59,12 +64,14 @@ screenshot('comparison')
 find("长期总结",True)
 find("长期病情概览")
 screenshot("p2-longitudinal")
+scroll_to_top()
 find("通路管理",True)
 find("血管通路专病管理")
 find("SYNTH-AVF-01")
 find("展开全部事件",True)
 find("合成 AVF 事件 · 建立")
 screenshot("p2-access-expanded")
+scroll_to_top()
 find("报告中心",True)
 find("医学工作报告与打印中心")
 find("生成报告 / 打印 PDF")
@@ -76,7 +83,7 @@ for i in range(30):
     shell("uiautomator","dump","/sdcard/ui.xml")
     tree=shell("cat","/sdcard/ui.xml")
     activity=shell("dumpsys","activity","activities").lower()
-    if any(x in tree.lower() for x in ["save as pdf","保存为 pdf","print","打印"]) or "com.android.printspooler" in activity:
+    if any(x in tree.lower() for x in ["save as pdf","保存为 pdf"]) or "com.android.printspooler" in activity:
         print("P2 PRINT DIALOG OPENED")
         break
 else:

@@ -185,9 +185,7 @@ fun example():Desk{
     val b=Patient(code="SYNTH-02",name="示例乙",schedule="周二、四、六 · 下午")
     val now=LocalDate.now()
     val records=mutableListOf(
-        Record(owner=p.id,kind="复查",title="核对本月化验报告",notes="合成示例待办，非真实患者记录"),
-        Record(owner=b.id,kind="复查",date=now.plusDays(2).toString(),title="整理透析记录",notes="合成示例待办，非真实患者记录"),
-        Record(owner=p.id,kind="症状",title="透析中腹部不适",notes="合成事件，待记录时间和处理经过；非真实患者记录")
+        Record(owner=p.id,kind="复查",title="核对本月化验报告",notes="合成示例待办，非真实患者记录")
     )
     // Synthetic-only P2 fixtures let the emulator exercise the specialist screens without real patient data.
     val accessTimeline=listOf(60L to "建立",45L to "超声",30L to "日常检查",21L to "穿刺",14L to "日常检查",7L to "日常检查")
@@ -219,11 +217,9 @@ fun example():Desk{
     records+=Record(owner=p.id,kind="宣教",title="血管通路保护宣教（演示）",date=now.minusDays(10).toString(),
         notes="合成演示内容，非真实宣教记录",
         education=EducationEntry(topic="血管通路",adherence="未评估",barriers="合成演示数据",agreedPlan="演示计划，不代表真实医嘱",teachBack="演示数据",nextReview=now.plusDays(30).toString()))
-    records+=listOf("102","109","106").mapIndexed{i,v->
-        Record(owner=p.id,kind="化验",title="月度化验（合成示例）",group="透析前",date=now.minusMonths((2-i).toLong()).toString(),
-            notes="合成数据，非真实化验报告",
-            rows=parseLabs("Hb "+v+" g/L\n血钾 "+listOf("4.4","4.6","4.5")[i]+" mmol/L\n白蛋白 "+(34+i)+" g/L"))
-    }
+    records+=Record(owner=p.id,kind="化验",title="月度化验（合成示例）",group="透析前",date=now.minusMonths(1).toString(),
+        notes="合成数据，非真实化验报告",
+        rows=parseLabs("Hb 106 g/L\n血钾 4.5 mmol/L\n白蛋白 36 g/L"))
     return Desk(listOf(p,b),records)
 }
 
