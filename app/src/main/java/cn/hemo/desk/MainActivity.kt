@@ -23,6 +23,7 @@ class MainActivity:ComponentActivity(){
     private val model by viewModels<DeskModel>()
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        runCatching{android.webkit.WebView.enableSlowWholeDocumentDraw()}
         enableEdgeToEdge()
         // Camera capture uses an app-private temporary file until the result comes back.
         java.io.File(cacheDir,"camera").listFiles()?.filter {
@@ -206,7 +207,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         if(books.isEmpty())Empty("暂无匹配资料。支持通过系统分享导入单张图片或文字。")
                         books.forEach{r->CardArea{
                             Pill(r.group)
-                            Item(r.title,r.notes.ifBlank{r.source},Icons.Outlined.Article){open(r)}
+                            Item(r.title,if(r.pdfFile.isNotBlank())"PDF · ${r.documentInfo.completeness.ifBlank{"点击打开阅读"}}" else r.notes.ifBlank{r.source},if(r.pdfFile.isNotBlank())Icons.Outlined.PictureAsPdf else Icons.Outlined.Article){open(r)}
                             if(r.tags.isNotBlank())Label(r.tags,13,Ocean)
                         }}
                     }

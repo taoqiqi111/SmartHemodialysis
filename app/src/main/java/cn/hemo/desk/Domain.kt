@@ -29,7 +29,7 @@ fun today() = LocalDate.now().toString()
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
-    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan(),val richHtml:String=""
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan(),val richHtml:String="",val pdfFile:String=""
 )
 @Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap(),val drugMappings:List<DrugComposition> = emptyList()) {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}

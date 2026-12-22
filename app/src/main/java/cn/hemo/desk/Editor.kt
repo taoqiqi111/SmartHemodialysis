@@ -224,6 +224,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var pendingRechecks by remember{mutableStateOf<List<RecheckSuggestion>>(emptyList())}
     var wechatUrl by remember{mutableStateOf("")}
     var showLabGuide by remember{mutableStateOf(false)}
+    var previewPdf by remember{mutableStateOf(false)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
@@ -272,15 +273,27 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 warning=""
                 try{
                     val result=importDocument(ctx,uri)
-                    if(result.pages.isNotEmpty()) pages=result.pages
-                    r=r.copy(
-                        title=r.title.ifBlank{result.title.take(60)},
-                        tags=listOf(r.tags,result.format).filter{it.isNotBlank()}.distinct().joinToString(" · "),
-                        notes=if(result.text.isNotBlank())result.text.take(400000) else r.notes,
-                        documentInfo=r.documentInfo.copy(format=result.format,completeness=if(result.error.isBlank())"已自动提取" else "部分提取")
-                    )
+                    if(result.pdfFile.isNotBlank()){
+                        pages=emptyList()
+                        r=r.copy(
+                            title=r.title.ifBlank{result.title.take(60)},
+                            tags=listOf(r.tags,"PDF").filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                            pdfFile=result.pdfFile,
+                            richHtml="",
+                            documentInfo=r.documentInfo.copy(format="PDF",completeness="共 ${result.pageCount} 页（原文件）")
+                        )
+                        warning="已直接导入 PDF（共 ${result.pageCount} 页），不进行文字识别"
+                    }else{
+                        if(result.pages.isNotEmpty()) pages=result.pages
+                        r=r.copy(
+                            title=r.title.ifBlank{result.title.take(60)},
+                            tags=listOf(r.tags,result.format).filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                            notes=if(result.text.isNotBlank())result.text.take(400000) else r.notes,
+                            documentInfo=r.documentInfo.copy(format=result.format,completeness=if(result.error.isBlank())"已自动提取" else "部分提取")
+                        )
+                        warning=result.error.ifBlank{"已识别格式：${result.format}"+(if(result.pages.isNotEmpty())"（${result.pages.size} 页）" else "")}
+                    }
                     confirm=false
-                    warning=result.error.ifBlank{"已识别格式：${result.format}"+(if(result.pages.isNotEmpty())"（${result.pages.size} 页）" else "")}
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){warning="文档导入失败："+(e.message?.take(120)?:"请检查格式")}
                 finally{progress=""}
@@ -294,17 +307,30 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             try{
                 progress="正在读取公众号文章…"
                 val art=fetchWeChatArticle(wechatUrl)
-                if(art.images.isNotEmpty()) pages=art.images
+                progress="正在转为 PDF（含原排版与图片）…"
+                val pdfRes=runCatching{
+                    renderHtmlToPdf(ctx,art.pdfHtml.ifBlank{art.rawHtml},"https://mp.weixin.qq.com/","wx")
+                }
+                val pdfPair=pdfRes.getOrNull()
+                pages=emptyList()
                 r=r.copy(
                     title=art.title.take(80),
                     group="公众号",
                     source=wechatUrl.trim(),
-                    tags=listOf("公众号",art.account).filter{it.isNotBlank()}.joinToString(" · "),
-                    notes=art.text.take(400000),
+                    tags=listOf("公众号",art.account,"PDF").filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                    notes=art.text.take(40000),
                     richHtml=art.rawHtml.take(250000),
-                    documentInfo=r.documentInfo.copy(format="公众号原排版",completeness="已保留排版与图文")
+                    pdfFile=pdfPair?.first.orEmpty(),
+                    documentInfo=r.documentInfo.copy(
+                        format=if(pdfPair!=null)"公众号 PDF" else "公众号原排版",
+                        completeness=if(pdfPair!=null)"共 ${pdfPair.second} 页 · 含原排版与图片" else "已保留原排版（PDF 转换失败可打开后重试）"
+                    )
                 )
-                warning="已保留原排版${if(art.images.isNotEmpty())"并缓存 ${art.images.size} 张配图" else ""}"
+                warning=if(pdfPair!=null){
+                    "已转为 PDF（共 ${pdfPair.second} 页，保留原排版与配图）"
+                }else{
+                    "文章已保存为原排版（转 PDF 失败：${pdfRes.exceptionOrNull()?.message?.take(40)?:""}）"
+                }
                 confirm=false
             }catch(e:CancellationException){throw e}
             catch(e:Exception){warning=explain(e)}
@@ -333,7 +359,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 CardArea{
                     Label("读取微信公众号文章",14,Ocean,true)
                     Field("粘贴 mp.weixin.qq.com 链接",wechatUrl){wechatUrl=it.trim()}
-                    OutlinedButton({fetchWechat()}){Text("自动提取文字与图片")}
+                    OutlinedButton({fetchWechat()}){Text("抓取并转为 PDF")}
                 }
             }
         }else {
@@ -341,7 +367,21 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             TextButton({worker?.cancel()}){Text("$progress  ·  取消")}
             return
         }
-        if(warning.isNotBlank())Label(warning,14,Peach)
+        if(warning.isNotBlank())Label(warning,14,if(r.pdfFile.isNotBlank())Teal else Peach)
+        val stagedPdf=remember(r.pdfFile){resolvePdfFile(ctx,r.pdfFile)}
+        if(doc && stagedPdf!=null){
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedButton({previewPdf=true}){
+                    Icon(Icons.Outlined.PictureAsPdf,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("预览 PDF")
+                }
+                OutlinedButton({openPdfExternally(ctx,stagedPdf)}){Text("外部阅读器打开")}
+            }
+            if(previewPdf){
+                PdfReaderOverlay(stagedPdf,r.title.ifBlank{"PDF 预览"}){previewPdf=false}
+            }
+        }
         pages.forEach{pg->
             Picture(pg.bytes)
             if(lab)Selection(if(pg.originalRaw.isNotBlank()&&pg.originalRaw!=pg.raw)"【原始识别文字】\n"+pg.originalRaw+"\n\n【坐标重建文字】\n"+pg.raw else pg.raw)

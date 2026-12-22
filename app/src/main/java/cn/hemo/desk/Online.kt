@@ -480,7 +480,8 @@ data class WeChatArticle(
     val text:String,
     val imageUrls:List<String>,
     val images:List<Page> = emptyList(),
-    val rawHtml:String=""
+    val rawHtml:String="",
+    val pdfHtml:String=""
 )
 
 private fun unescapeHtmlEntities(s:String):String=s
@@ -549,7 +550,7 @@ fun parseWeChatHtml(html:String):WeChatArticle{
         .map{m->val u=m.groupValues[1];if(u.startsWith("//"))"https:$u" else u}
         .map{unescapeHtmlEntities(it)}
         .distinct()
-        .take(6)
+        .take(20)
         .toList()
     val text=rawContent
         .replace(Regex("(?is)<script[^>]*>.*?</script>")," ")
@@ -593,6 +594,7 @@ suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatch
     }finally{c.disconnect()}
     val article=parseWeChatHtml(html)
     val pages=mutableListOf<Page>()
+    var inlinedHtml=article.rawHtml
     for(imgUrl in article.imageUrls){
         ensureActive()
         runCatching{
@@ -615,12 +617,24 @@ suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatch
                         }
                     }
                     val b=out.toByteArray()
-                    if(b.size>1024) pages+=Page(bytes=b,raw="")
+                    if(b.size>1024){
+                        if(pages.size<6) pages+=Page(bytes=b,raw="")
+                        val mime=when{
+                            b.size>=8 && b[0]==0x89.toByte() && b[1]=='P'.code.toByte()->"image/png"
+                            b.size>=3 && b[0]=='G'.code.toByte() && b[1]=='I'.code.toByte()->"image/gif"
+                            b.size>=12 && b[8]=='W'.code.toByte() && b[9]=='E'.code.toByte()->"image/webp"
+                            else->"image/jpeg"
+                        }
+                        val dataUri="data:$mime;base64,"+java.util.Base64.getEncoder().encodeToString(b)
+                        inlinedHtml=inlinedHtml
+                            .replace(imgUrl,dataUri)
+                            .replace(imgUrl.replace("&","&amp;"),dataUri)
+                    }
                 }
             }finally{ic.disconnect()}
         }
     }
-    article.copy(images=pages)
+    article.copy(images=pages,pdfHtml=inlinedHtml)
 }
 fun Channel.headers():Map<String,String>{
     if(key.isBlank()||key.any{it.code !in 33..126})throw OnlineError("请填写有效的 API Key")

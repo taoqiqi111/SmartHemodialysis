@@ -28,9 +28,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="",val originalRaw:String="")
-data class ImportedDocument(val title:String,val format:String,val text:String,val pages:List<Page> = emptyList(),val error:String="")
+data class ImportedDocument(val title:String,val format:String,val text:String,val pages:List<Page> = emptyList(),val error:String="",val pdfFile:String="",val pageCount:Int=0)
 
-private fun readUriBytes(c:Context,uri:Uri,maxBytes:Int=30*1024*1024):ByteArray{
+private fun readUriBytes(c:Context,uri:Uri,maxBytes:Int=50*1024*1024):ByteArray{
     val resolver=c.contentResolver
     val stream=resolver.openInputStream(uri)?:error("无法打开文件流")
     return stream.use{input->
@@ -39,7 +39,7 @@ private fun readUriBytes(c:Context,uri:Uri,maxBytes:Int=30*1024*1024):ByteArray{
         while(true){
             val n=input.read(buf)
             if(n<0)break
-            if(out.size()+n>maxBytes) error("文件过大（超过 30 MB），请压缩或拆分后重试")
+            if(out.size()+n>maxBytes) error("文件过大（超过 50 MB），请压缩或拆分后重试")
             out.write(buf,0,n)
         }
         val data=out.toByteArray()
@@ -220,36 +220,8 @@ private fun stripHtmlTags(raw:String):String=raw
     .lines().map{it.replace(Regex("\\s+")," ").trim()}.filter{it.isNotBlank()}.joinToString("\n")
 
 private suspend fun importPdf(c:Context,data:ByteArray,title:String):ImportedDocument{
-    val tmp=File.createTempFile("kb_import",".pdf",c.cacheDir)
-    return try{
-        tmp.writeBytes(data)
-        val pfd=android.os.ParcelFileDescriptor.open(tmp,android.os.ParcelFileDescriptor.MODE_READ_ONLY)
-        pfd.use{fd->
-            val renderer=PdfRenderer(fd)
-            try{
-                val total=minOf(renderer.pageCount,6)
-                val pages=mutableListOf<Page>()
-                for(i in 0 until total){
-                    currentCoroutineContext().ensureActive()
-                    val page=renderer.openPage(i)
-                    try{
-                        val scale=minOf(2.2f,2200f/maxOf(1,page.width))
-                        val w=maxOf(1,(page.width*scale).toInt())
-                        val h=maxOf(1,(page.height*scale).toInt())
-                        val bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(android.graphics.Color.WHITE)
-                        page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val jpg=ByteArrayOutputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,85,it);it.toByteArray()}
-                        val ocr=recognizeBitmap(bmp)
-                        pages+=Page(bytes=jpg,raw=ocr.getOrDefault(""),error=if(ocr.isFailure)"第 ${i+1} 页识别失败" else "")
-                    }finally{page.close()}
-                }
-                val combined=pages.mapIndexed{i,p->if(p.raw.isNotBlank())"【第 ${i+1} 页】\n${p.raw}" else ""}.filter{it.isNotBlank()}.joinToString("\n\n")
-                val note=if(renderer.pageCount>6)"\n\n（共 ${renderer.pageCount} 页，已自动识别前 6 页）" else ""
-                ImportedDocument(title,"PDF",combined+note,pages)
-            }finally{renderer.close()}
-        }
-    }finally{runCatching{tmp.delete()}}
+    val (fileName,pageCount)=savePdfBytes(c,data,"pdf")
+    return ImportedDocument(title=title,format="PDF",text="",pages=emptyList(),pdfFile=fileName,pageCount=pageCount)
 }
 
 suspend fun importDocument(c:Context,uri:Uri):ImportedDocument=withContext(Dispatchers.IO){

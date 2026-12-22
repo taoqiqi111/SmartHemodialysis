@@ -17,6 +17,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable fun Details(p:Patient,all:List<Record>,add:(String)->Unit,open:(Record)->Unit){
     var tab by remember{mutableStateOf("化验")}
@@ -142,8 +144,20 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
     web.loadDataWithBaseURL(null,html,"text/html","utf-8",null)
 }
 @Composable fun RecordDetail(vm:DeskModel,r:Record,edit:()->Unit,save:(Record)->Unit){
-    var viewMode by remember(r.id){mutableStateOf(if(r.richHtml.isNotBlank())"原排版" else "纯文本")}
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val savedPdf=remember(r.pdfFile){resolvePdfFile(ctx,r.pdfFile)}
+    var viewMode by remember(r.id,savedPdf?.name){
+        mutableStateOf(when{
+            savedPdf!=null->"PDF"
+            r.richHtml.isNotBlank()->"原排版"
+            else->"纯文本"
+        })
+    }
     var fullRich by remember(r.id){mutableStateOf(false)}
+    var fullPdf by remember(r.id){mutableStateOf(false)}
+    var converting by remember(r.id){mutableStateOf(false)}
+    var convertErr by remember(r.id){mutableStateOf("")}
     CardArea{
         Pill(r.group.ifBlank{r.kind})
         Label(r.title,21,bold=true)
@@ -159,15 +173,50 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         }
         if(r.kind=="用药"){
             Label(medicationSummary(r),16)
+        }else if(savedPdf!=null){
+            if(r.notes.isNotBlank()){
+                Choices(listOf("PDF","文本摘录"),viewMode){viewMode=it}
+            }
+            if(viewMode=="PDF"){
+                PdfViewer(
+                    file=savedPdf,
+                    title=r.title,
+                    modifier=Modifier.fillMaxWidth().height(540.dp),
+                    onFullScreen={fullPdf=true}
+                )
+            }else if(r.notes.isNotBlank()){
+                androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
+            }
         }else if(r.richHtml.isNotBlank()){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                 Choices(listOf("原排版","纯文本"),viewMode){viewMode=it}
-                TextButton({fullRich=true}){Text("全屏阅读")}
+                Row{
+                    TextButton(
+                        enabled=!converting,
+                        onClick={
+                            converting=true;convertErr=""
+                            scope.launch{
+                                try{
+                                    val (name,count)=renderHtmlToPdf(ctx,r.richHtml,"https://mp.weixin.qq.com/","wx")
+                                    save(r.copy(
+                                        pdfFile=name,
+                                        tags=listOf(r.tags,"PDF").filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                                        documentInfo=r.documentInfo.copy(format="公众号 PDF",completeness="共 $count 页 · 含原排版与图片")
+                                    ))
+                                }catch(e:CancellationException){throw e}
+                                catch(e:Exception){convertErr=e.message?:"转换失败"}
+                                finally{converting=false}
+                            }
+                        }
+                    ){Text(if(converting)"转换中…" else "转为 PDF")}
+                    TextButton({fullRich=true}){Text("全屏")}
+                }
             }
+            if(convertErr.isNotBlank())Label(convertErr,13,Peach)
             if(viewMode=="原排版"){
                 AndroidView(
-                    factory={ctx->
-                        WebView(ctx).apply{
+                    factory={c->
+                        WebView(c).apply{
                             settings.javaScriptEnabled=false
                             settings.domStorageEnabled=false
                             settings.loadsImagesAutomatically=true
@@ -209,6 +258,9 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             }
         } else Selection(r.source)
     }
+    if(fullPdf && savedPdf!=null){
+        PdfReaderOverlay(savedPdf,r.title){fullPdf=false}
+    }
     if(fullRich && r.richHtml.isNotBlank()){
         FullScreenReaderHost(onDismiss={fullRich=false},color=White){
             Column(Modifier.fillMaxSize()){
@@ -234,7 +286,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             }
         }
     }
-    if(r.photo.isNotBlank() && (r.richHtml.isBlank() || viewMode=="纯文本")) r.photo.split(",").forEach{id->
+    if(r.photo.isNotBlank() && savedPdf==null && (r.richHtml.isBlank() || viewMode=="纯文本")) r.photo.split(",").forEach{id->
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}
         bytes?.let{Picture(it)}
     }
