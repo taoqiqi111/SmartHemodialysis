@@ -17,7 +17,7 @@ fun today() = LocalDate.now().toString()
 @Serializable data class DialysisReview(
     val date:String=today(),val access:String="",val signs:String="",
     val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
-    val anticoagulant:String="",val dryKg:String=""
+    val anticoagulant:String="",val dryKg:String="",val ultrafiltrationMl:String="",val frequencyRaw:String="",val modelRaw:String=""
 )
 @Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
 @Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false)
@@ -37,6 +37,7 @@ fun today() = LocalDate.now().toString()
         require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写姓名并检查档案编号"}
         require(p.age.isBlank() || (p.age.all{it in '0'..'9'} && (p.age.toIntOrNull() ?: -1) in 0..150)){"年龄请填写 0 至 150 的整数"}
         require(p.reviews.all{it.dryKg.isBlank() || (it.dryKg.matches(Regex("[0-9]+([.][0-9]+)?")) && it.dryKg.toDoubleOrNull()?.let{v->v.isFinite() && v>0}==true)}){"干体重请填写大于 0 的数字，单位 kg"}
+        require(p.reviews.all{it.ultrafiltrationMl.isBlank()||it.ultrafiltrationMl.matches(Regex("[0-9]+([.][0-9]+)?"))&&it.ultrafiltrationMl.toDoubleOrNull()?.let{v->v.isFinite()&&v>=0}==true}){"超滤量请填写非负数字，单位mL"}
         require(p.firstDate.isBlank() || p.reviews.all{it.date>=p.firstDate}){"记录日期不能早于首次透析时间"}
         require(people.none {it.id!=p.id && it.code.equals(p.code,true)}){"编号已存在，请核对档案"}
         return copy(people=people.filterNot{it.id==p.id}+p)

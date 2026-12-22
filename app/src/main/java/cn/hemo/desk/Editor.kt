@@ -34,6 +34,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var worker by remember{mutableStateOf<Job?>(null)}
     var showAccessGuide by remember{mutableStateOf(false)}
     var accessLitQuery by remember{mutableStateOf<String?>(null)}
+    var followupMode by remember{mutableStateOf(false)}
+    var followupPage by remember{mutableStateOf<Page?>(null)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){notice="每次最多选择 6 张图片";return}
@@ -46,6 +48,12 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 }
                 pages=result
                 val raw=combinePages(pages.map{it.raw})
+                if(followupMode||raw.contains("随访记录")||result.any{it.originalRaw.contains("随访记录")}){
+                    followupMode=true
+                    notice="请选择原图，圈选前8行数据区域，逐列核对后导入；未自动修改档案。"
+                    if(result.size==1)followupPage=result.single()
+                    return@launch
+                }
                 val parsed=parsePatientInfo(raw,draft,row)
                 draft=parsed.patient
                 row=parsed.review
@@ -80,6 +88,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     }
     CardArea{
         Label("拍照识别导入",16,bold=true)
+        Choices(listOf("普通档案识别","随访表前8行"),if(followupMode)"随访表前8行" else "普通档案识别"){followupMode=it=="随访表前8行"}
         if(progress.isEmpty()){
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 OutlinedButton({shoot()}){
@@ -101,8 +110,12 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         pages.forEach{pg->
             Picture(pg.bytes)
             Selection(pg.raw)
+            OutlinedButton({followupPage=pg},enabled=progress.isBlank()){Text("按随访表前8行识别")}
         }
     }
+    followupPage?.let{pg->FollowupImportDialog(pg,draft,{followupPage=null}){updated->
+        draft=updated;row=updated.reviews.first();followupPage=null;notice="已导入选中随访记录至草稿，请核对后保存档案"
+    }}
     CardArea{
         Label("基本信息",18,bold=true)
         Field("姓名",draft.name){draft=draft.copy(name=it)}
@@ -178,6 +191,9 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         Field("HDF 型号",row.hdfModel){row=row.copy(hdfModel=it)}
         Field("抗凝剂",row.anticoagulant){row=row.copy(anticoagulant=it)}
         Field("干体重（kg）",row.dryKg){row=row.copy(dryKg=it.trim())}
+        Field("超滤量（mL）",row.ultrafiltrationMl){row=row.copy(ultrafiltrationMl=it.trim())}
+        Field("原表透析频率（未拆分原文）",row.frequencyRaw){row=row.copy(frequencyRaw=it)}
+        Field("原表透析器型号（待核对分类）",row.modelRaw){row=row.copy(modelRaw=it)}
     }
     ButtonBar("保存档案",Icons.Outlined.Check){save(draft.copy(name=draft.name.trim()).withReview(row))}
     if(p!=null)OutlinedButton({save(p.copy(archived=!p.archived))}){Text(if(p.archived)"恢复档案" else "归档，保留历史记录")}

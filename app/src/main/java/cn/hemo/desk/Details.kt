@@ -46,6 +46,9 @@ import kotlinx.coroutines.launch
             Label("透析频率  HD "+show(r.hd)+" · HDF "+show(r.hdf)+" · HP "+show(r.hp),13,Muted)
             Label("透析器  HD "+show(r.hdModel)+" · HDF "+show(r.hdfModel),13,Muted)
             Label("抗凝剂  "+show(r.anticoagulant)+"    干体重  "+show(r.dryKg)+" kg",13,Muted)
+            Label("超滤量  "+show(r.ultrafiltrationMl)+" mL",13,Muted)
+            if(r.frequencyRaw.isNotBlank())Label("原表频率："+r.frequencyRaw,13,Muted)
+            if(r.modelRaw.isNotBlank())Label("原表型号："+r.modelRaw,13,Muted)
         }
     }
     if(alerts.isNotEmpty()){
