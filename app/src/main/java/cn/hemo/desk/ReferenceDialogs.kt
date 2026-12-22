@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -157,9 +158,10 @@ fun PaperReaderDialog(
         if(onCollect!=null) KnowledgeTextToolbar(view){openSnippetSaver()} else null
     }
 
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            // Apply the dialog window's safe insets once, before measuring header, body and footer.
+            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -202,7 +204,7 @@ fun PaperReaderDialog(
                 HorizontalDivider(color=Edge)
                 val bodyContent:@Composable ()->Unit={
                     Column(
-                        Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=18.dp,end=18.dp,top=18.dp,bottom=28.dp),
                         verticalArrangement=Arrangement.spacedBy(12.dp)
                     ){
                         val zh=translatedDoc
@@ -247,7 +249,7 @@ fun PaperReaderDialog(
                         Label("来源：Europe PMC（${paper.pmcid}）· 长按选中关键句子可直接点「加入知识库」",12,Muted)
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxWidth()){
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
                     if(toolbar!=null){
                         CompositionLocalProvider(LocalTextToolbar provides toolbar){
                             SelectionContainer(Modifier.fillMaxSize(),content=bodyContent)
@@ -259,13 +261,14 @@ fun PaperReaderDialog(
                 if(onCollect!=null){
                     HorizontalDivider(color=Edge)
                     Row(
-                        Modifier.fillMaxWidth().background(White).padding(horizontal=14.dp,vertical=9.dp),
+                        Modifier.fillMaxWidth().background(White).padding(horizontal=12.dp,vertical=8.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)
                     ){
                         OutlinedButton(
                             onClick={openSnippetSaver()},
+                            modifier=Modifier.weight(1f).heightIn(min=48.dp),
                             shape=RoundedCornerShape(12.dp),
-                            contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)
+                            contentPadding=PaddingValues(horizontal=8.dp,vertical=8.dp)
                         ){
                             Icon(Icons.Outlined.BookmarkAdd,null,Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -289,7 +292,8 @@ fun PaperReaderDialog(
                                 ))
                             },
                             enabled=!alreadySaved,
-                            modifier=Modifier.weight(1f),
+                            modifier=Modifier.weight(1f).heightIn(min=48.dp),
+                            contentPadding=PaddingValues(horizontal=8.dp,vertical=8.dp),
                             shape=RoundedCornerShape(12.dp)
                         ){Text(if(alreadySaved)"已收藏到知识库" else "收藏全文")}
                     }
@@ -358,9 +362,10 @@ fun VascularAccessGuideDialog(
     onSelect:(String)->Unit,
     onSearchLit:(String)->Unit
 ){
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            // Apply the dialog window's safe insets once, before measuring header, body and footer.
+            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -440,9 +445,10 @@ fun LiteratureSearchDialog(
     LaunchedEffect(initialQuery){
         if(initialQuery.isNotBlank()) runSearch()
     }
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            // Apply the dialog window's safe insets once, before measuring header, body and footer.
+            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -599,9 +605,10 @@ fun DrugReferenceDialog(
         }
     }
 
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            // Apply the dialog window's safe insets once, before measuring header, body and footer.
+            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
