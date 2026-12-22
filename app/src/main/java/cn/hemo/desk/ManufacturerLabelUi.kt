@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 @Composable fun LabelReader(r:PublicDrugLabel,onDismiss:()->Unit,collect:(Record)->Unit){
     val scope=rememberCoroutineScope()
     var section by remember(r.id){mutableStateOf(0)}
+    var openEnhanced by remember(r.id){mutableStateOf(false)}
     var mode by remember(r.id){mutableStateOf("原文")}
     var translations by remember(r.id){mutableStateOf(emptyMap<Int,String>())}
     var wifi by remember{mutableStateOf(true)}
@@ -61,6 +62,7 @@ import kotlinx.coroutines.launch
                         if(job!=null){LinearProgressIndicator(Modifier.fillMaxWidth());TextButton({job?.cancel()}){Text("取消")}}
                         if(status.isNotBlank())Label(status,13,Muted)
                         if(translations.containsKey(section))Choices(listOf("原文","双语对照","中文"),mode){mode=it}
+                        OutlinedButton({openEnhanced=true}){Text("自适应阅读 / PDF导出")}
                         Label(current.first,16,Ink,true)
                         if(mode!="中文"||translations[section]==null)SelectionContainer{Label(current.second,14)}
                         if(mode!="原文"&&translations[section]!=null){
@@ -74,6 +76,14 @@ import kotlinx.coroutines.launch
                 Button(onClick={collect(r.toRecord())},modifier=Modifier.fillMaxWidth().padding(12.dp)){Text("收藏英文原始章节（待审核）")}
             }
         }
+    }
+    if(openEnhanced&&current!=null){
+        val body=buildString{
+            append("美国企业提交标签 · 版本 "+r.version+" · "+r.manufacturer+"\n\n")
+            if(mode!="中文"||translations[section]==null)append(current.second)
+            if(mode!="原文"&&translations[section]!=null)append("\n\nTranslated by Google · 未审核译文\n\n"+translations.getValue(section))
+        }
+        UnifiedReaderDialog(current.first,plainReaderFragment(r.title,body),"label:"+r.id+":"+section+":"+mode,{openEnhanced=false})
     }
 }
 @Composable fun DailyManufacturerScreen(collect:(Record)->Unit){

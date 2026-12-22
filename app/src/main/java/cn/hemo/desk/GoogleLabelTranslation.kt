@@ -50,3 +50,27 @@ suspend fun googleLabelTranslation(body:String,wifiOnly:Boolean,progress:(String
         return out.joinToString("\n")
     }finally{client.close()}
 }
+
+
+/** Preserve paragraph positions for bilingual display. Public English reading material only. */
+suspend fun translateReaderBlocks(blocks:List<String>,progress:(String)->Unit):List<String>{
+    require(blocks.sumOf{it.length.toLong()}<=240000L&&blocks.size<=4000){"全文过长，请分段阅读或翻译"}
+    val options=TranslatorOptions.Builder().setSourceLanguage(TranslateLanguage.ENGLISH).setTargetLanguage(TranslateLanguage.CHINESE).build()
+    val client=Translation.getClient(options)
+    try{
+        progress("检查谷歌英译中模型（首次需下载）")
+        client.downloadModelIfNeeded(DownloadConditions.Builder().requireWifi().build()).awaitLabelTask()
+        return blocks.mapIndexed{i,body->
+            currentCoroutineContext().ensureActive()
+            progress("翻译段落 "+(i+1)+"/"+blocks.size)
+            if(body.isBlank())"" else {
+                val out=mutableListOf<String>()
+                for(chunk in labelTranslationChunks(body)){
+                    currentCoroutineContext().ensureActive()
+                    out+=if(chunk.isBlank())chunk else client.translate(chunk).awaitLabelTask().also{require(it.isNotBlank()){"译文为空"}}
+                }
+                out.joinToString("\n")
+            }
+        }
+    }finally{client.close()}
+}

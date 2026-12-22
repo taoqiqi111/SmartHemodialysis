@@ -134,7 +134,7 @@ data class PaperEntry(
     }
 }
 data class PaperSection(val heading:String,val paragraphs:List<String>)
-data class PaperFullText(val title:String,val sections:List<PaperSection>){
+data class PaperFullText(val title:String,val sections:List<PaperSection>,val richHtml:String=""){
     fun toPlainText(maxChars:Int=45000):String{
         val raw=buildString{
             if(title.isNotBlank()){append(title);append("\n\n")}
@@ -264,7 +264,7 @@ fun parseFullTextXml(xml:String):PaperFullText{
         if(seenSec.add(sig)) deduped+=sec
     }
     if(deduped.isEmpty())throw OnlineError("未解析出开放全文正文，请尝试打开网页或 PDF 原文")
-    return PaperFullText(articleTitle,deduped)
+    return PaperFullText(articleTitle,deduped,runCatching{jatsReaderFragment(xml)}.getOrDefault(""))
 }
 suspend fun papers(query:String,openAccessOnly:Boolean=true):List<PaperEntry>{
     val q=query.trim()
@@ -456,23 +456,16 @@ suspend fun translateFullText(
     doc:PaperFullText,
     onProgress:(String)->Unit={}
 ):PaperFullText{
-    val titleZh=if(doc.title.isNotBlank()){
-        onProgress("正在翻译标题…")
-        googleTranslatePost(doc.title)
-    } else ""
-    val translatedSections=mutableListOf<PaperSection>()
-    val total=doc.sections.size
-    doc.sections.forEachIndexed{i,sec->
-        currentCoroutineContext().ensureActive()
-        onProgress("正在翻译章节 ${i+1} / $total")
-        val headingZh=if(sec.heading.isNotBlank()) googleTranslatePost(sec.heading) else ""
-        val parasJoined=sec.paragraphs.joinToString("\n\n")
-        val parasZh=if(parasJoined.isBlank()) emptyList()
-        else translateText(parasJoined).split(Regex("\\n\\s*\\n")).map{it.trim()}.filter{it.isNotEmpty()}
-        translatedSections+=PaperSection(headingZh,parasZh)
+    val blocks=listOf(doc.title)+doc.sections.flatMap{listOf(it.heading)+it.paragraphs}
+    val translated=translateReaderBlocks(blocks,onProgress)
+    var offset=1
+    val sections=doc.sections.map{s->
+        val h=translated[offset++]
+        PaperSection(h,List(s.paragraphs.size){translated[offset++]})
     }
-    return PaperFullText(titleZh,translatedSections)
+    return PaperFullText(translated.first(),sections)
 }
+
 
 data class WeChatArticle(
     val title:String,

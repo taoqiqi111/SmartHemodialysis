@@ -162,6 +162,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "加密备份"->BackupScreen(vm,d)
                     "化验指标数据库"->TextbookLabCatalog()
                     "知识库"->{
+                        LocalPdfEntry()
                         ButtonBar("化验指标及参考范围数据库",Icons.Outlined.Search){push("化验指标数据库")}
                         ButtonBar("公共药品数据库 / 相互作用库",Icons.Outlined.Medication){push("公共药品数据库")}
                         ButtonBar("中文名称映射 / 复方拆解",Icons.Outlined.Medication){push("药品名称映射")}

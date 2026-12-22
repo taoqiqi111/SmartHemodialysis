@@ -109,6 +109,7 @@ fun PaperReaderDialog(
     var displayMode by remember(paper.pmcid){mutableStateOf("原文")}
     var transJob by remember{mutableStateOf<Job?>(null)}
     var transStatus by remember{mutableStateOf("")}
+    var enhancedReader by remember(paper.pmcid){mutableStateOf(true)}
 
     var snippetText by remember{mutableStateOf<String?>(null)}
     var snippetTitle by remember{mutableStateOf("")}
@@ -249,8 +250,15 @@ fun PaperReaderDialog(
                         Label("来源：Europe PMC（${paper.pmcid}）· 长按选中关键句子可直接点「加入知识库」",12,Muted)
                     }
                 }
+                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+                    TextButton({enhancedReader=!enhancedReader}){Text(if(enhancedReader)"切换旧版文字摘录" else "打开自适应阅读器")}
+                    if(enhancedReader)Label("长按复制后可剪贴板入库",12,Muted)
+                }
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()){
-                    if(toolbar!=null){
+                    if(enhancedReader){
+                        val meta=listOf(paper.authors,paper.journal,paper.date).filter{it.isNotBlank()}.joinToString(" · ")
+                        ReaderPanel(paperReaderFragment(doc,translatedDoc,displayMode,meta),"paper:"+paper.pmcid+":"+displayMode,Modifier.fillMaxSize(),paper.pmcid)
+                    }else if(toolbar!=null){
                         CompositionLocalProvider(LocalTextToolbar provides toolbar){
                             SelectionContainer(Modifier.fillMaxSize(),content=bodyContent)
                         }
@@ -282,13 +290,13 @@ fun PaperReaderDialog(
                                     "Europe PMC"
                                 ).joinToString(" · ")
                                 val header=listOf(paper.authors,paper.journal,paper.date).filter{it.isNotBlank()}.joinToString(" · ")
-                                val body=if(displayMode=="中文" && translatedDoc!=null) translatedDoc!!.toPlainText()
-                                else if(displayMode=="双语对照" && translatedDoc!=null) doc.toPlainText(22000)+"\n\n--- 中文译文（Google 翻译）---\n\n"+translatedDoc!!.toPlainText(22000)
-                                else doc.toPlainText()
+                                val body=doc.toPlainText()
+                                val rich=doc.richHtml.takeIf{it.length<=250000}.orEmpty()
                                 onCollect(Record(
                                     owner="",kind="资料",title=paper.title,group="文献",
                                     source=paper.link,tags=tags,
-                                    notes=if(header.isNotBlank()) header+"\n\n"+body else body
+                                    notes=if(header.isNotBlank()) header+"\n\n"+body else body,
+                                    richHtml=rich,documentInfo=DocumentInfo(format="Europe PMC / JATS",completeness="原文提取版；图表、截断及许可需核验")
                                 ))
                             },
                             enabled=!alreadySaved,
@@ -323,7 +331,7 @@ fun PaperReaderDialog(
                                 snippetBusy=true
                                 scope.launch{
                                     try{
-                                        snippetZh=translateText(snippetText!!.take(2000))
+                                        snippetZh=googleLabelTranslation(snippetText!!.take(2000),true){}
                                     }catch(e:CancellationException){throw e}
                                     catch(e:Exception){Toast.makeText(ctx,explain(e),Toast.LENGTH_SHORT).show()}
                                     finally{snippetBusy=false}
