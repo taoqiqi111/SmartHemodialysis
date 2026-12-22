@@ -27,7 +27,7 @@ import javax.xml.parsers.SAXParserFactory
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="")
+data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="",val originalRaw:String="")
 data class ImportedDocument(val title:String,val format:String,val text:String,val pages:List<Page> = emptyList(),val error:String="")
 
 private fun readUriBytes(c:Context,uri:Uri,maxBytes:Int=30*1024*1024):ByteArray{
@@ -126,7 +126,16 @@ private fun extractStructuredText(visionText:Text,imageWidth:Int):String{
     }
 }
 
-private suspend fun recognizeBitmap(bitmap:Bitmap):Result<String> = runCatching {
+private fun labOcrText(vision:com.google.mlkit.vision.text.Text,width:Int):String{
+    val boxes=vision.textBlocks.flatMap{it.lines}.flatMap{line->
+        val parts=line.elements.mapNotNull{e->e.boundingBox?.let{b->LabOcrBox(e.text,b.left,b.top,b.right,b.bottom)}}
+        if(parts.isNotEmpty())parts else listOfNotNull(line.boundingBox?.let{b->LabOcrBox(line.text,b.left,b.top,b.right,b.bottom)})
+    }
+    return reconstructLabTable(boxes,width).ifBlank{vision.text}
+}
+
+
+private suspend fun recognizeBitmap(bitmap:Bitmap,labTable:Boolean=false,onRaw:(String)->Unit={}):Result<String> = runCatching {
     val reader=TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
     try{
         suspendCancellableCoroutine<Text>{co->
@@ -134,11 +143,11 @@ private suspend fun recognizeBitmap(bitmap:Bitmap):Result<String> = runCatching 
                 .addOnSuccessListener{if(co.isActive)co.resume(it)}
                 .addOnFailureListener{if(co.isActive)co.resumeWithException(it)}
                 .addOnCanceledListener{co.cancel()}
-        }.let{extractStructuredText(it,bitmap.width)}
+        }.let{onRaw(it.text);if(labTable)labOcrText(it,bitmap.width) else extractStructuredText(it,bitmap.width)}
     } finally {reader.close()}
 }
 
-suspend fun scan(c:Context,uri:Uri):Page=withContext(Dispatchers.IO) {
+suspend fun scan(c:Context,uri:Uri,labTable:Boolean=false):Page=withContext(Dispatchers.IO) {
     require(uri.scheme=="content"||uri.scheme=="file"){"仅允许选中的本机文件"}
     val rawBytes=readUriBytes(c,uri)
     val decoded=runCatching{decodeWithImageDecoder(rawBytes)}.getOrElse{decodeWithBitmapFactory(rawBytes)}
@@ -147,14 +156,15 @@ suspend fun scan(c:Context,uri:Uri):Page=withContext(Dispatchers.IO) {
         bitmap.compress(Bitmap.CompressFormat.JPEG,90,it)
         it.toByteArray()
     }
-    val job=recognizeBitmap(bitmap)
+    var original=""
+    val job=recognizeBitmap(bitmap,labTable){original=it}
     ensureActive()
     val err=when{
         job.isFailure->"识别失败：${job.exceptionOrNull()?.message?.take(60)?:"请查看图片后手录"}"
         job.getOrNull().isNullOrBlank()->"未识别到文字，请查看图片后手录"
         else->""
     }
-    Page(bytes=bytes,raw=job.getOrDefault(""),error=err)
+    Page(bytes=bytes,raw=job.getOrDefault(""),error=err,originalRaw=original)
 }
 
 private fun parseDocxText(data:ByteArray):String{

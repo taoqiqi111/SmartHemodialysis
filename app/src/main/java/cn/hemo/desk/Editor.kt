@@ -232,7 +232,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             try{
                 val result=uris.mapIndexed{i,u->
                     progress="正在本机识别  ${i+1} / ${uris.size}"
-                    scan(ctx,u)
+                    scan(ctx,u,labTable=lab)
                 }
                 pages=result
                 val raw=combinePages(pages.map{it.raw})
@@ -241,7 +241,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     val parsed=labDraft(raw)
                     input=parsed.rows.joinToString("\n",transform=::labLine)
                     r=r.copy(labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
-                    warning+=" 已提取 "+parsed.rows.size+" 项，另有 "+parsed.unmatched+" 行未作为数值入表；请核对原图。"
+                    warning+=" 已提取 "+parsed.rows.size+" 项，"+parsed.unmatched+" 个疑似项目未解析或重复；请核对原图全部项目。"
+                    if(parsed.rows.size<labDraft(combinePages(pages.map{it.originalRaw})).rows.size)warning+=" 原始识别顺序另有候选项，请查看识别文字核对，未自动合并。"
                     if(parsed.metadata.sampleDate.isBlank())warning+=" 未确认采样日期，请手动核对。"
                     if(input.isBlank())warning+=" 未提取到完整行，请对照图片补录数值和单位。"
                 }else{
@@ -343,7 +344,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         if(warning.isNotBlank())Label(warning,14,Peach)
         pages.forEach{pg->
             Picture(pg.bytes)
-            if(lab)Selection(pg.raw)
+            if(lab)Selection(if(pg.originalRaw.isNotBlank()&&pg.originalRaw!=pg.raw)"【原始识别文字】\n"+pg.originalRaw+"\n\n【坐标重建文字】\n"+pg.raw else pg.raw)
         }
     }
     CardArea{
@@ -518,7 +519,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }
             val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
-                source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
+                source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
                 require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}
