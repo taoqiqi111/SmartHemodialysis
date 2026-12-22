@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
     ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
     Choices(kinds+listOf("时间轴"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
+    var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
@@ -119,9 +120,10 @@ import kotlinx.coroutines.launch
     }
     if(list.isNotEmpty()){
         Group("记录明细")
-        list.forEach{r->CardArea{
+        list.take(visibleCount).forEach{r->CardArea{
             Item(r.title, listOf(r.date,r.kind,r.group,if(r.done)if(r.kind=="用药")"已停用" else "已完成" else "").filter{it.isNotBlank()}.joinToString(" · "),Icons.Outlined.Description){open(r)}
         }}
+        if(list.size>visibleCount)OutlinedButton({visibleCount+=40}){Text("加载更多（已显示 "+visibleCount+" / "+list.size+"）")}
     }else if(tab!="化验")Empty("暂无记录")
 }
 fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:String="分类版"){
@@ -167,6 +169,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             val meta=r.labMetadata
             Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
         }
+        specialtySummary(r).forEach{(label,value)->Label(label+"："+value,14,Ink)}
         r.rows.forEach{v->
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)

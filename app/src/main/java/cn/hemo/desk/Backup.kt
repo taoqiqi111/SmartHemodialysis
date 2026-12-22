@@ -28,7 +28,8 @@ import javax.crypto.spec.SecretKeySpec
 
 private val magic="SHBACKUP1".toByteArray(Charsets.US_ASCII)
 private const val maxBackup=64*1024*1024
-@Serializable data class BackupPayload(val schema:Int=1,val desk:Desk,val images:Map<String,String>)
+@Serializable data class BackupPayload(val schema:Int=1,val desk:Desk,val images:Map<String,String>,val pdfs:Map<String,String> = emptyMap())
+data class RestoreBundle(val desk:Desk,val images:Map<String,ByteArray>,val pdfs:Map<String,ByteArray>,val legacy:Boolean)
 private fun passwordKey(password:String,salt:ByteArray):SecretKeySpec{
     require(password.length>=12){"备份密码至少12字符"}
     val spec=PBEKeySpec(password.toCharArray(),salt,310000,256)
@@ -57,7 +58,7 @@ fun decryptBackup(encrypted:ByteArray,password:String):ByteArray{
 private fun imageIds(d:Desk):Set<String> = d.records.flatMap{it.photo.split(",").filter(String::isNotBlank)}.toSet()
 fun sanitizedBackupDesk(d:Desk)=d.copy(connections=emptyMap(),studyRoutes=emptyMap())
 fun validateBackup(payload:BackupPayload):Map<String,ByteArray>{
-    require(payload.schema==1&&payload.desk.connections.isEmpty()&&payload.desk.studyRoutes.isEmpty()){"不支持的备份或含接口配置"}
+    require(payload.schema in 1..2&&payload.desk.connections.isEmpty()&&payload.desk.studyRoutes.isEmpty()){"不支持的备份或含接口配置"}
     val d=payload.desk
     validateHospitalIdentities(d.people)
     require(d.people.size<=10000&&d.records.size<=100000&&d.people.map{it.id}.distinct().size==d.people.size&&d.records.map{it.id}.distinct().size==d.records.size){"档案或记录数量异常"}
@@ -66,6 +67,19 @@ fun validateBackup(payload:BackupPayload):Map<String,ByteArray>{
     val ids=imageIds(d)
     require(ids==payload.images.keys&&ids.all{it!="state"&&it.matches(Regex("[a-zA-Z0-9-]{1,80}"))}){"附件索引异常"}
     return payload.images.mapValues{(_,encoded)->Base64.getDecoder().decode(encoded).also{require(it.isNotEmpty()&&it.size<=30*1024*1024){"附件损坏或过大"}}}
+}
+internal fun validateBackupPdfs(payload:BackupPayload):Map<String,ByteArray>{
+    if(payload.schema==1){require(payload.pdfs.isEmpty());return emptyMap()}
+    val expected=payload.desk.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet()
+    require(expected==payload.pdfs.keys&&expected.all{it.matches(Regex("[a-zA-Z0-9_.-]+\\.pdf"))}){"PDF 附件索引不一致"}
+    var total=0L
+    return payload.pdfs.mapValues{(_,encoded)->
+        Base64.getDecoder().decode(encoded).also{bytes->
+            require(bytes.size in 5..30*1024*1024&&bytes.copyOfRange(0,5).decodeToString()=="%PDF-"){"PDF 附件损坏"}
+            total+=bytes.size
+            require(total<=40*1024*1024){"PDF 附件过大"}
+        }
+    }
 }
 suspend fun writeBackup(ctx:Context,uri:Uri,vm:DeskModel,d:Desk,password:String)=withContext(Dispatchers.IO){
     val safe=sanitizedBackupDesk(d)
@@ -77,17 +91,27 @@ suspend fun writeBackup(ctx:Context,uri:Uri,vm:DeskModel,d:Desk,password:String)
         require(total<=40*1024*1024){"附件超过40MB，本版不支持该大小的备份"}
         images[id]=Base64.getEncoder().encodeToString(bytes)
     }
-    val bytes=encryptBackup(Json.encodeToString(BackupPayload(desk=safe,images=images)).toByteArray(),password)
+    val pdfs=mutableMapOf<String,String>()
+    for(name in safe.records.map{it.pdfFile}.filter{it.isNotBlank()}.distinct()){
+        val file=resolvePdfFile(ctx,name)?:error("存在缺失 PDF，未导出")
+        require(file.length() in 5L..30L*1024*1024&&total+file.length()<=40L*1024*1024){"图片及 PDF 总量超过备份限制"}
+        val bytes=file.readBytes();total+=bytes.size
+        require(total<=40L*1024*1024&&bytes.size>=5&&bytes.copyOfRange(0,5).decodeToString()=="%PDF-"){"PDF 文件无效或过大"}
+        pdfs[name]=Base64.getEncoder().encodeToString(bytes)
+    }
+    val bytes=encryptBackup(Json.encodeToString(BackupPayload(schema=2,desk=safe,images=images,pdfs=pdfs)).toByteArray(),password)
     ctx.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("无法打开输出文件")
 }
-suspend fun readBackup(ctx:Context,uri:Uri,password:String):Pair<Desk,Map<String,ByteArray>> = withContext(Dispatchers.IO){
+suspend fun readBackup(ctx:Context,uri:Uri,password:String):RestoreBundle = withContext(Dispatchers.IO){
     val data=ctx.contentResolver.openInputStream(uri)?.use{input->
         val out=ByteArrayOutputStream();val buf=ByteArray(8192)
         while(true){val n=input.read(buf);if(n<0)break;require(out.size()+n<=maxBackup){"备份文件过大"};out.write(buf,0,n)}
         out.toByteArray()
     }?:error("无法读取备份")
     val payload=Json.decodeFromString<BackupPayload>(decryptBackup(data,password).decodeToString())
-    payload.desk to validateBackup(payload)
+    val images=validateBackup(payload);val pdfs=validateBackupPdfs(payload)
+    require(images.values.sumOf{it.size.toLong()}+pdfs.values.sumOf{it.size.toLong()}<=40L*1024*1024){"附件总量过大"}
+    RestoreBundle(payload.desk,images,pdfs,payload.schema==1)
 }
 @Composable fun BackupScreen(vm:DeskModel,d:Desk){
     val ctx=LocalContext.current;val scope=rememberCoroutineScope()
@@ -95,7 +119,7 @@ suspend fun readBackup(ctx:Context,uri:Uri,password:String):Pair<Desk,Map<String
     var repeat by remember{mutableStateOf("")}
     var status by remember{mutableStateOf("")}
     var working by remember{mutableStateOf(false)}
-    var restore by remember{mutableStateOf<Pair<Desk,Map<String,ByteArray>>?>(null)}
+    var restore by remember{mutableStateOf<RestoreBundle?>(null)}
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         if(uri!=null){working=true;scope.launch{
             try{writeBackup(ctx,uri,vm,d,password);status="加密备份已保存。请妥善保存密码。"}
@@ -117,11 +141,12 @@ suspend fun readBackup(ctx:Context,uri:Uri,password:String):Pair<Desk,Map<String
     Button(onClick={export.launch("SmartHemodialysis-"+today()+".shbackup")},enabled=!working&&password.length>=12&&password==repeat){Text("导出加密备份")}
     OutlinedButton(onClick={import.launch(arrayOf("application/octet-stream","*/*"))},enabled=!working&&password.length>=12&&d.people.isEmpty()&&d.records.isEmpty()){Text("选择备份并核验")}
     if(d.people.isNotEmpty()||d.records.isNotEmpty())Label("当前已有档案或资料，本版禁止直接覆盖恢复。",13,Muted)
+    Label("新备份包含已关联的 PDF 与图片；附件总计最多40MB，整体64MB。旧备份不含 PDF。",13,Muted)
     if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(status.isNotBlank())Label(status,14,Ocean)
-    restore?.let{payload->AlertDialog(onDismissRequest={restore=null},title={Text("确认恢复")},text={Text("将恢复 "+payload.first.people.size+" 份档案和 "+payload.first.records.size+" 条记录；保留本机接口设置。")},confirmButton={TextButton({
+    restore?.let{payload->AlertDialog(onDismissRequest={restore=null},title={Text("确认恢复")},text={Text("将恢复 "+payload.desk.people.size+" 份档案和 "+payload.desk.records.size+" 条记录；保留本机接口设置。"+if(payload.legacy)"旧备份不含 PDF，原文文件可能无法恢复。" else "包含 "+payload.pdfs.size+" 份 PDF。")},confirmButton={TextButton({
         if(d.people.isEmpty()&&d.records.isEmpty()){
-            vm.write(payload.first.copy(connections=d.connections,activeChannel=d.activeChannel,studyRoutes=d.studyRoutes),payload.second){status="恢复已保存"}
+            vm.write(payload.desk.copy(connections=d.connections,activeChannel=d.activeChannel,studyRoutes=d.studyRoutes),payload.images,restoredPdfs=payload.pdfs){status="恢复已保存"}
         }
         restore=null
     }){Text("确认恢复")}},dismissButton={TextButton({restore=null}){Text("取消")}})}

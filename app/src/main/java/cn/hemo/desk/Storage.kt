@@ -22,7 +22,8 @@ import javax.crypto.spec.GCMParameterSpec
     @Query("DELETE FROM Vault") fun clear()
 }
 @Database(entities=[Vault::class,PatientEntry::class,ReviewEntry::class,ClinicalEntry::class,
-    LabResultEntry::class,MedicationEntry::class,DeskSettingsEntry::class],version=2,exportSchema=false)
+    LabResultEntry::class,MedicationEntry::class,DeskSettingsEntry::class,
+    DialysisDetailEntry::class,AccessDetailEntry::class,SymptomDetailEntry::class,RecheckDetailEntry::class,KnowledgeDetailEntry::class,DetailLayout::class,ChangeAudit::class],version=3,exportSchema=false)
 abstract class LocalDb:RoomDatabase(){
     abstract fun data():Storage
     abstract fun patients():PatientStorage
@@ -30,7 +31,7 @@ abstract class LocalDb:RoomDatabase(){
 
 class DeskModel(app:Application):AndroidViewModel(app) {
     private val db=Room.databaseBuilder(app,LocalDb::class.java,"preview.db")
-        .addMigrations(MIGRATION_1_2).build()
+        .addMigrations(MIGRATION_1_2,MIGRATION_2_3).build()
     private val key by lazy {
         val alias="desk.demo.1"
         val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
@@ -59,9 +60,19 @@ class DeskModel(app:Application):AndroidViewModel(app) {
     private fun loadOrMigrate():Desk=db.runInTransaction(Callable{
         if(repository.hasSnapshot()){
             check(db.data().find("state")==null){"存在未完成迁移"}
-            repository.load()
+            if(repository.hasDetailLayout())repository.load() else {
+                repository.requireEmptyDetails()
+                val original=repository.load(legacy=true)
+                repository.persist(null,original)
+                val restored=repository.load()
+                check(restored==original){"专项记录迁移核对失败"}
+                repository.markDetailLayout()
+                restored
+            }
         }else{
             repository.requireEmpty()
+            repository.requireEmptyDetails()
+            check(!repository.hasDetailLayout()){"数据库配置缺失"}
             val original=read("state")?.let{Json.decodeFromString<Desk>(it.decodeToString())}?:Desk()
             repository.persist(null,original)
             val restored=repository.load()
@@ -69,6 +80,7 @@ class DeskModel(app:Application):AndroidViewModel(app) {
             // Only remove the old state after every encrypted row has been verified.
             // Any failure rolls back the new rows and preserves the old state and images.
             db.data().remove("state")
+            repository.markDetailLayout()
             restored
         }
     })
@@ -86,22 +98,36 @@ class DeskModel(app:Application):AndroidViewModel(app) {
             catch(e:Exception){error="无法读取或迁移本机记录，请检查设备密钥或存储空间。未覆盖原始数据。"}
         }
     }
-    fun write(new:Desk,images:Map<String,ByteArray> = emptyMap(),reset:Boolean=false,finished:()->Unit={}){
+    suspend fun auditHistory()=withContext(Dispatchers.IO){repository.recentAudit()}
+    fun write(new:Desk,images:Map<String,ByteArray> = emptyMap(),reset:Boolean=false,restoredPdfs:Map<String,ByteArray> = emptyMap(),finished:()->Unit={}){
         val previous=data?:return
         if(busy)return
         busy=true
         viewModelScope.launch {
             try{
-                withContext(Dispatchers.IO){
-                    db.runInTransaction(Runnable{
-                        validateDatabaseLayout(new)
+                val committed=withContext(Dispatchers.IO){
+                    val created=mutableMapOf<String,String>()
+                    var saved=false
+                    try{
+                        require(!reset||restoredPdfs.isEmpty()){"重置不能同时恢复PDF"}
+                        require(restoredPdfs.keys.all{key->new.records.any{it.pdfFile==key}}){"PDF 附件索引异常"}
+                        restoredPdfs.forEach{(old,bytes)->created[old]=savePdfBytes(getApplication<Application>(),bytes,"restore").first}
+                        val adjusted=new.copy(records=new.records.map{r->created[r.pdfFile]?.let{r.copy(pdfFile=it)}?:r})
+                        db.runInTransaction(Runnable{
+                        validateDatabaseLayout(adjusted)
                         require(images.keys.all{it!="state" && it.matches(Regex("[a-zA-Z0-9-]{1,80}"))}){"附件标识不合法"}
-                        if(reset){repository.clear();db.data().clear()}
+                        if(reset){repository.clear();repository.clearAudit();db.data().clear()}
                         images.forEach{(id,bytes)->put(id,bytes)}
-                        repository.persist(if(reset)null else previous,new)
-                    })
+                        repository.persist(if(reset)null else previous,adjusted)
+                        repository.appendAudit(auditChange(previous,adjusted,if(reset)"清空" else if(restoredPdfs.isNotEmpty())"恢复备份" else "保存"))
+                        })
+                        saved=true
+                        adjusted
+                    }finally{
+                        if(!saved)created.values.forEach{resolvePdfFile(getApplication<Application>(),it)?.delete()}
+                    }
                 }
-                data=new
+                data=committed
                 finished()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error="保存失败，请检查记录、可用空间后重试"}

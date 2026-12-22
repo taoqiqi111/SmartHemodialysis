@@ -30,6 +30,22 @@ data class DeskSettingsEntry(@PrimaryKey val id:Int=1,val sealedData:ByteArray)
 
 @Dao
 interface PatientStorage {
+    @Query("SELECT * FROM dialysis_detail") fun dialysisDetails():List<DialysisDetailEntry>
+    @Upsert fun putDialysisDetail(row:DialysisDetailEntry)
+    @Query("SELECT * FROM access_detail") fun accessDetails():List<AccessDetailEntry>
+    @Upsert fun putAccessDetail(row:AccessDetailEntry)
+    @Query("SELECT * FROM symptom_detail") fun symptomDetails():List<SymptomDetailEntry>
+    @Upsert fun putSymptomDetail(row:SymptomDetailEntry)
+    @Query("SELECT * FROM recheck_detail") fun recheckDetails():List<RecheckDetailEntry>
+    @Upsert fun putRecheckDetail(row:RecheckDetailEntry)
+    @Query("SELECT * FROM knowledge_detail") fun knowledgeDetails():List<KnowledgeDetailEntry>
+    @Upsert fun putKnowledgeDetail(row:KnowledgeDetailEntry)
+    @Query("SELECT COUNT(*) FROM detail_layout") fun detailLayoutCount():Int
+    @Insert fun markDetailLayout(row:DetailLayout)
+    @Insert fun appendAudit(row:ChangeAudit)
+    @Query("SELECT * FROM change_audit ORDER BY sequence DESC LIMIT :limit") fun recentAudit(limit:Int):List<ChangeAudit>
+    @Query("DELETE FROM change_audit") fun clearAudit()
+
     @Query("SELECT * FROM patient_entry ORDER BY position,id") fun patients():List<PatientEntry>
     @Query("SELECT * FROM review_entry ORDER BY patientId,position") fun reviews():List<ReviewEntry>
     @Query("SELECT * FROM clinical_entry ORDER BY position,id") fun records():List<ClinicalEntry>

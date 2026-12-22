@@ -108,13 +108,15 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         Field("搜索姓名、编号或班次",search){search=it}
                         if(s.page=="患者")Choices(listOf("使用中","已归档"),if(archive)"已归档" else "使用中"){archive=it=="已归档"}
                         ButtonBar("新建档案",Icons.Outlined.PersonAdd){push("新建档案")}
-                        val found=d.people.filter{it.archived==archive&&(it.name+it.code+it.schedule).contains(search,true)}
+                        val found=d.people.filter{it.archived==archive&&(it.name+it.code+it.schedule+it.hospitalIdentities.joinToString(" "){h->h.hospital+" "+h.patientNumber}).contains(search,true)}
+                        var visible by remember(search,archive){mutableIntStateOf(40)}
                         if(found.isEmpty())Empty("未找到对应档案。")
-                        else CardArea{found.forEach{a->PersonRow(a){
+                        else CardArea{found.take(visible).forEach{a->PersonRow(a){
                             if(archive)push("编辑档案",a.id)
                             else if(s.mode.isEmpty())select(a)
                             else push(if(s.mode=="拍照"||s.mode=="相册")"化验" else s.mode,a.id,mode=s.mode)
                         }}}
+                        if(found.size>visible)OutlinedButton({visible+=40}){Text("加载更多（"+visible+" / "+found.size+"）")}
                     }
                     "新建档案","编辑档案"->PatientForm(p,collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}){a->
                         runCatching{d.upsert(a)}.onSuccess{vm.write(it){
@@ -169,6 +171,18 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
                     "公开文献语义检索"->PublicRetrieval(d,::open)
                     "加密备份"->BackupScreen(vm,d)
+                    "本机操作记录"->{
+                        val history by produceState<List<LocalAuditEvent>?>(null,d){value=runCatching{vm.auditHistory()}.getOrNull()}
+                        Label("最近50条本机保存操作，仅为变更计数，不是正式临床审计。",13,Muted)
+                        history?.let{events->
+                            if(events.isEmpty())Empty("暂无操作记录")
+                            events.forEach{event->CardArea{
+                                Label(event.action+" · "+event.at,14,bold=true)
+                                Label("档案 新增 "+event.patientsAdded+" / 修改 "+event.patientsChanged+" / 移除 "+event.patientsRemoved,13,Muted)
+                                Label("记录 新增 "+event.recordsAdded+" / 修改 "+event.recordsChanged+" / 移除 "+event.recordsRemoved,13,Muted)
+                            }}
+                        }?:Label("正在读取或无法读取操作记录",13,Muted)
+                    }
                     "化验指标数据库"->TextbookLabCatalog()
                     "知识库"->{
                         val kbTools=listOf(
@@ -221,6 +235,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
                             Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步或自动备份。",14,Muted)
                             Item("加密备份与恢复","密码保护 · 不包含API密钥",Icons.Outlined.FolderOpen){push("加密备份")}
+                            Item("本机操作记录","最近50条保存摘要",Icons.Outlined.Description){push("本机操作记录")}
                             Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
                         }
                         CardArea{

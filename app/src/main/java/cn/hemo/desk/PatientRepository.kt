@@ -19,7 +19,36 @@ internal class PatientRepository(
         check(dao.patients().isEmpty() && dao.records().isEmpty() && dao.reviews().isEmpty() &&
             dao.results().isEmpty() && dao.medications().isEmpty() && !hasSnapshot()){"数据库迁移状态异常"}
     }
-    fun load():Desk{
+    fun hasDetailLayout()=dao.detailLayoutCount()==1
+    fun markDetailLayout(){dao.markDetailLayout(DetailLayout())}
+    private fun details():Map<String,Pair<String,ByteArray>>{
+        val entries=mutableListOf<Triple<String,String,ByteArray>>()
+        dao.dialysisDetails().forEach{entries+=Triple(it.recordId,"透析",it.sealedData)}
+        dao.accessDetails().forEach{entries+=Triple(it.recordId,"血管通路",it.sealedData)}
+        dao.symptomDetails().forEach{entries+=Triple(it.recordId,"症状",it.sealedData)}
+        dao.recheckDetails().forEach{entries+=Triple(it.recordId,"复查",it.sealedData)}
+        dao.knowledgeDetails().forEach{entries+=Triple(it.recordId,"资料",it.sealedData)}
+        check(entries.map{it.first}.distinct().size==entries.size){"专项记录重复"}
+        return entries.associate{it.first to (it.second to it.third)}
+    }
+    fun requireEmptyDetails(){check(details().isEmpty()){"专项记录迁移状态异常"}}
+    private fun putSpecialty(r:Record){
+        val bytes=encode("specialty/"+r.id+"/"+r.kind,specialtyPayload(r))
+        when(r.kind){
+            "透析"->dao.putDialysisDetail(DialysisDetailEntry(r.id,bytes))
+            "血管通路"->dao.putAccessDetail(AccessDetailEntry(r.id,bytes))
+            "症状"->dao.putSymptomDetail(SymptomDetailEntry(r.id,bytes))
+            "复查"->dao.putRecheckDetail(RecheckDetailEntry(r.id,bytes))
+            "资料"->dao.putKnowledgeDetail(KnowledgeDetailEntry(r.id,bytes))
+        }
+    }
+    fun appendAudit(event:LocalAuditEvent){
+        val id=uid()
+        dao.appendAudit(ChangeAudit(eventId=id,sealedData=encode("audit/"+id,event)))
+    }
+    fun recentAudit()=dao.recentAudit(50).map{decode<LocalAuditEvent>("audit/"+it.eventId,it.sealedData)}
+    fun clearAudit()=dao.clearAudit()
+    fun load(legacy:Boolean=false):Desk{
         val settings=dao.settings()?:error("数据库配置记录缺失")
         val reviews=dao.reviews().groupBy{it.patientId}
         val results=dao.results().groupBy{it.recordId}
@@ -31,14 +60,21 @@ internal class PatientRepository(
                 decode<DialysisReview>("review/"+r.patientId+"/"+r.position,r.sealedData)
             })
         }
+        val bodies=if(legacy)emptyMap() else details()
         val records=dao.records().map{r->
             val header=decode<Record>("record/"+r.id,r.sealedData)
             check(header.id==r.id && header.owner==(r.ownerId?:"") &&
                 header.rows.isEmpty() && header.medication==MedicationPlan()){"临床记录校验失败"}
-            header.copy(rows=results[r.id].orEmpty().map{row->
+            val base=header.copy(rows=results[r.id].orEmpty().map{row->
                 decode<ResultRow>("result/"+row.recordId+"/"+row.position,row.sealedData)
             },medication=meds[r.id]?.let{decode<MedicationPlan>("medication/"+r.id,it.sealedData)}?:MedicationPlan())
+            if(!legacy&&base.kind in specialtyKinds){
+                val body=bodies[base.id]?:error("专项记录缺失")
+                check(body.first==base.kind && specialtyHeader(base)==base){"专项记录类型冲突"}
+                restoreSpecialty(base,decode<SpecialtyPayload>("specialty/"+base.id+"/"+base.kind,body.second))
+            }else base
         }
+        if(!legacy)check(bodies.keys==records.filter{it.kind in specialtyKinds}.map{it.id}.toSet()){"专项记录关联异常"}
         val header=decode<Desk>("settings/1",settings.sealedData)
         check(header.people.isEmpty()&&header.records.isEmpty()){"配置记录校验失败"}
         return header.copy(people=people,records=records).also(::validateDatabaseLayout)
@@ -73,9 +109,10 @@ internal class PatientRepository(
         new.records.forEachIndexed{i,r->
             val previous=previousRecords[r.id]
             val before=previous?.value
-            if(before==null || recordHeader(before)!=recordHeader(r)){
-                dao.putRecord(ClinicalEntry(r.id,r.owner.takeIf{it.isNotEmpty()},i,encode("record/"+r.id,recordHeader(r))))
+            if(before==null || specialtyHeader(recordHeader(before))!=specialtyHeader(recordHeader(r))){
+                dao.putRecord(ClinicalEntry(r.id,r.owner.takeIf{it.isNotEmpty()},i,encode("record/"+r.id,specialtyHeader(recordHeader(r)))))
             }else if(previous?.index!=i)dao.moveRecord(r.id,i)
+            if(r.kind in specialtyKinds&&(before==null||specialtyPayload(before)!=specialtyPayload(r)))putSpecialty(r)
             if(before==null || before.rows!=r.rows){
                 dao.deleteResults(r.id)
                 if(r.rows.isNotEmpty())dao.putResults(r.rows.mapIndexed{j,row->
