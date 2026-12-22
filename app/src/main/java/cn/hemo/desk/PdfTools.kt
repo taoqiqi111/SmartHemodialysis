@@ -73,15 +73,15 @@ private fun isCjkChar(c: Char): Boolean {
 private fun looksLikeHeading(line: String): Boolean {
     val s = line.trim()
     if (s.isEmpty() || s.length > 48) return false
-    return s.startsWith("【") && s.contains("】") && s.indexOf("】") <= 10 && s.length <= 28 ||
-        Regex("""^(?:第[一二三四五六七八九十百]+[章节部分条]|[一二三四五六七八九十]+、|\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\s+|推荐意见\s*\d+|Abstract|Keywords|Conclusions?)""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+    return (s.startsWith("【") && s.endsWith("】") && s.length <= 14) ||
+        Regex("""^(?:第[一二三四五六七八九十百]+[章节部分条]|[一二三四五六七八九十]+、|\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\s+|Abstract$|Keywords$|Conclusions?$)""", RegexOption.IGNORE_CASE).containsMatchIn(s)
 }
 
 private fun startsNewParagraph(line: String): Boolean {
     val s = line.trim()
     if (s.isEmpty()) return false
     return looksLikeHeading(s) ||
-        Regex("""^(?:【|[一二三四五六七八九十]+、|\d{1,2}[、.]\s+|\(\d{1,2}\)|（\d{1,2}）|[•·\-]\s+|图\s*\d|表\s*\d|注\s*[:：]|通信作者|DOI\s*[:：])""").containsMatchIn(s)
+        Regex("""^(?:【|[一二三四五六七八九十]+、|\d{1,2}[、.]\s+|\(\d{1,2}\)|（\d{1,2}）|[•·\-]\s+|图\s*\d|表\s*\d|注\s*[:：]|推荐意见\s*\d+|通信作者|DOI\s*[:：]|Abstract\b|Keywords\b)""", RegexOption.IGNORE_CASE).containsMatchIn(s)
 }
 
 private fun mergeReflowLines(lines: List<String>): List<ReflowBlock> {
