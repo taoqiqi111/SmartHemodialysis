@@ -28,8 +28,8 @@ import javax.crypto.spec.SecretKeySpec
 
 private val magic="SHBACKUP1".toByteArray(Charsets.US_ASCII)
 private const val maxBackup=64*1024*1024
-@Serializable data class BackupPayload(val schema:Int=1,val desk:Desk,val images:Map<String,String>,val pdfs:Map<String,String> = emptyMap(),val translations:Map<String,String> = emptyMap())
-data class RestoreBundle(val desk:Desk,val images:Map<String,ByteArray>,val pdfs:Map<String,ByteArray>,val legacy:Boolean,val translations:Map<String,String> = emptyMap())
+@Serializable data class BackupPayload(val schema:Int=1,val desk:Desk,val images:Map<String,String>,val pdfs:Map<String,String> = emptyMap(),val translations:Map<String,String> = emptyMap(),val audits:List<LocalAuditEvent> = emptyList())
+data class RestoreBundle(val desk:Desk,val images:Map<String,ByteArray>,val pdfs:Map<String,ByteArray>,val legacy:Boolean,val translations:Map<String,String> = emptyMap(),val audits:List<LocalAuditEvent> = emptyList())
 private fun passwordKey(password:String,salt:ByteArray):SecretKeySpec{
     require(password.length>=12){"备份密码至少12字符"}
     val spec=PBEKeySpec(password.toCharArray(),salt,310000,256)
@@ -58,9 +58,11 @@ fun decryptBackup(encrypted:ByteArray,password:String):ByteArray{
 private fun imageIds(d:Desk):Set<String> = d.records.flatMap{it.photo.split(",").filter(String::isNotBlank)}.toSet()
 fun sanitizedBackupDesk(d:Desk)=d.copy(connections=emptyMap(),studyRoutes=emptyMap())
 fun validateBackup(payload:BackupPayload):Map<String,ByteArray>{
-    require(payload.schema in 1..3&&payload.desk.connections.isEmpty()&&payload.desk.studyRoutes.isEmpty()){"不支持的备份或含接口配置"}
+    require(payload.schema in 1..4&&payload.desk.connections.isEmpty()&&payload.desk.studyRoutes.isEmpty()){"不支持的备份或含接口配置"}
     val d=payload.desk
     validateHospitalIdentities(d.people)
+    require(payload.schema==4||payload.audits.isEmpty()){"旧备份不能包含操作历史"}
+    validateAuditSnapshot(payload.audits)
     require(d.people.size<=10000&&d.records.size<=100000&&d.people.map{it.id}.distinct().size==d.people.size&&d.records.map{it.id}.distinct().size==d.records.size){"档案或记录数量异常"}
     require(d.people.map{it.code.lowercase()}.distinct().size==d.people.size&&d.people.all{it.id.isNotBlank()&&it.name.isNotBlank()&&it.code.isNotBlank()}){"档案标识不合法"}
     require(d.records.all{it.id.isNotBlank()&&it.title.isNotBlank()&&runCatching{java.time.LocalDate.parse(it.date)}.isSuccess&&if(it.kind=="资料")it.owner.isBlank() else d.people.any{p->p.id==it.owner}}){"记录日期或归属不合法"}
@@ -100,7 +102,8 @@ suspend fun writeBackup(ctx:Context,uri:Uri,vm:DeskModel,d:Desk,password:String)
         pdfs[name]=Base64.getEncoder().encodeToString(bytes)
     }
     val translations=TranslationArchive.snapshot(40L*1024*1024-total)
-    val bytes=encryptBackup(Json.encodeToString(BackupPayload(schema=3,desk=safe,images=images,pdfs=pdfs,translations=translations)).toByteArray(),password)
+    val audits=validateAuditSnapshot(vm.auditSnapshot())
+    val bytes=encryptBackup(Json.encodeToString(BackupPayload(schema=4,desk=safe,images=images,pdfs=pdfs,translations=translations,audits=audits)).toByteArray(),password)
     ctx.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("无法打开输出文件")
 }
 suspend fun readBackup(ctx:Context,uri:Uri,password:String):RestoreBundle = withContext(Dispatchers.IO){
@@ -112,10 +115,12 @@ suspend fun readBackup(ctx:Context,uri:Uri,password:String):RestoreBundle = with
     val payload=Json.decodeFromString<BackupPayload>(decryptBackup(data,password).decodeToString())
     val images=validateBackup(payload);val pdfs=validateBackupPdfs(payload)
     require(images.values.sumOf{it.size.toLong()}+pdfs.values.sumOf{it.size.toLong()}<=40L*1024*1024){"附件总量过大"}
-    require(payload.schema==3||payload.translations.isEmpty()){"旧备份包含未知译文数据"}
+    require(payload.schema>=3||payload.translations.isEmpty()){"旧备份包含未知译文数据"}
     val translations=validateTranslationSnapshot(payload.translations)
+    require(payload.schema==4||payload.audits.isEmpty()){"旧备份包含未知操作历史"}
+    val audits=validateAuditSnapshot(payload.audits)
     require(images.values.sumOf{it.size.toLong()}+pdfs.values.sumOf{it.size.toLong()}+translations.values.sumOf{it.toByteArray().size.toLong()}<=40L*1024*1024){"附件及译文总量过大"}
-    RestoreBundle(payload.desk,images,pdfs,payload.schema==1,translations)
+    RestoreBundle(payload.desk,images,pdfs,payload.schema==1,translations,audits)
 }
 @Composable fun BackupScreen(vm:DeskModel,d:Desk){
     val ctx=LocalContext.current;val scope=rememberCoroutineScope()
@@ -145,12 +150,12 @@ suspend fun readBackup(ctx:Context,uri:Uri,password:String):RestoreBundle = with
     Button(onClick={export.launch("SmartHemodialysis-"+today()+".shbackup")},enabled=!working&&password.length>=12&&password==repeat){Text("导出加密备份")}
     OutlinedButton(onClick={import.launch(arrayOf("application/octet-stream","*/*"))},enabled=!working&&password.length>=12&&d.people.isEmpty()&&d.records.isEmpty()){Text("选择备份并核验")}
     if(d.people.isNotEmpty()||d.records.isNotEmpty())Label("当前已有档案或资料，本版禁止直接覆盖恢复。",13,Muted)
-    Label("新备份包含已关联 PDF、图片和译文缓存；合计最多40MB，整体64MB。V1旧备份不含 PDF。",13,Muted)
+    Label("新备份包含已关联 PDF、图片、译文缓存及完整本机操作历史；附件与译文合计最多40MB，整体64MB。旧版备份仍可恢复。",13,Muted)
     if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(status.isNotBlank())Label(status,14,Ocean)
     restore?.let{payload->AlertDialog(onDismissRequest={restore=null},title={Text("确认恢复")},text={Text("将恢复 "+payload.desk.people.size+" 份档案和 "+payload.desk.records.size+" 条记录；保留本机接口设置。"+if(payload.legacy)"旧备份不含 PDF，原文文件可能无法恢复。" else "包含 "+payload.pdfs.size+" 份 PDF。")},confirmButton={TextButton({
         if(d.people.isEmpty()&&d.records.isEmpty()){
-            vm.write(payload.desk.copy(connections=d.connections,activeChannel=d.activeChannel,studyRoutes=d.studyRoutes),payload.images,restoredPdfs=payload.pdfs,restoredTranslations=payload.translations){status="恢复已保存"}
+            vm.write(payload.desk.copy(connections=d.connections,activeChannel=d.activeChannel,studyRoutes=d.studyRoutes),payload.images,restoredPdfs=payload.pdfs,restoredTranslations=payload.translations,restoredAudits=payload.audits){status="恢复已保存"}
         }
         restore=null
     }){Text("确认恢复")}},dismissButton={TextButton({restore=null}){Text("取消")}})}

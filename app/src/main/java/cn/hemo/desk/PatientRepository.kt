@@ -47,6 +47,8 @@ internal class PatientRepository(
         dao.appendAudit(ChangeAudit(eventId=id,sealedData=encode("audit/"+id,event)))
     }
     fun recentAudit()=dao.recentAudit(50).map{decode<LocalAuditEvent>("audit/"+it.eventId,it.sealedData)}
+    fun auditSnapshot()=dao.allAudit().map{decode<LocalAuditEvent>("audit/"+it.eventId,it.sealedData)}
+    fun restoreAudit(events:List<LocalAuditEvent>){dao.clearAudit();events.forEach(::appendAudit)}
     fun clearAudit()=dao.clearAudit()
     fun load(legacy:Boolean=false):Desk{
         val settings=dao.settings()?:error("数据库配置记录缺失")

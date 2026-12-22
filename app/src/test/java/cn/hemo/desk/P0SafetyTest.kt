@@ -25,6 +25,19 @@ class P0SafetyTest{
         assertEquals(mapOf(a to "译文"),validateTranslationSnapshot(mapOf(a to "译文")))
         assertTrue(runCatching{validateTranslationSnapshot(mapOf("../bad" to "test"))}.isFailure)
     }
+    @Test fun httpRequiresExplicitOptIn(){
+        assertTrue(runCatching{endpoint("http://127.0.0.1:8080/v1")}.isFailure)
+        assertEquals("http://127.0.0.1:8080/v1",endpoint("http://127.0.0.1:8080/v1",true))
+    }
+    @Test fun auditHistoryValidation(){
+        val event=LocalAuditEvent(at="2026-12-22T00:00:00Z",action="保存",changedPatientIds=listOf("p1"),patientFieldChanges=mapOf("p1" to listOf("档案基本资料")))
+        assertEquals(listOf(event),validateAuditSnapshot(listOf(event)))
+        assertTrue(runCatching{validateAuditSnapshot(listOf(event.copy(at="invalid")))}.isFailure)
+        assertTrue(runCatching{validateAuditSnapshot(listOf(event.copy(patientFieldChanges=mapOf("other" to listOf("档案基本资料")))))}.isFailure)
+    }
+    @Test fun paddleModelDownloadManifest(){
+        assertEquals("约31.2 MB（首次下载一次）",PaddleOcrModels.sizeLabel())
+    }
     @Test fun rosterGeometry(){
         fun b(t:String,x:Int,y:Int)=LabOcrBox(t,x,y,x+40,y+15)
         val boxes=listOf(b("姓名",10,10),b("患者ID",120,10),b("性别",220,10),b("年龄",300,10),

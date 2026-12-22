@@ -1,5 +1,12 @@
 # 版本记录
 
+## 0.3.0-dev.5（P0 集成与安全收尾）
+- 正式集成 PaddleOCR Android 推理源码、PP-OCRv6-small、ONNX Runtime Android 及 OpenCV；模型首次下载约31.2MB，固定版本、SHA-256 校验、本地推理，失败回退 ML Kit。
+- 增加批量患者表格 OCR 进度、OCR 模型管理及合成自检；化验单和患者表格统一使用 PaddleOCR 优先识别。
+- 加密备份升级 V4，包含完整本机操作历史；补充变更类别、PDF 孤儿清理和外部阅读器明文提示。
+- HTTP API 改为显式风险确认；限制64位 ABI，CI 校验16KB ELF/ZIP对齐并在 Android 17 模拟器执行 OCR 合成自检。
+
+
 ## 0.3.0-dev.4（P0 安全与导入）
 - PDF 使用独立 Keystore AES-GCM 加密，旧明文文件验证后迁移，阅读使用私有临时缓存；外部打开仍有明文风险。
 - 医学翻译按引擎与原文哈希加密缓存，备份 v3 纳入译文；兼容 v1/v2，仍有容量限制。

@@ -75,3 +75,23 @@ find("在线问答",True)
 find("配置 AI 接口",True)
 find("获取模型")
 screenshot("configuration")
+
+# Verify the actual bundled ONNX Runtime + OpenCV + PaddleOCR pipeline on Android 17.
+shell("input","keyevent","4")
+find("设置",True)
+find("PaddleOCR 模型管理",True)
+find("运行本机合成 OCR 自检",True)
+for i in range(180):
+    time.sleep(2)
+    shell("uiautomator","dump","/sdcard/ui.xml")
+    t=shell("cat","/sdcard/ui.xml")
+    if "PaddleOCR 自检通过" in t:
+        print("PADDLE OCR AND ONNX RUNTIME SELF-TEST OK")
+        break
+    if "自检失败：" in t or "自检失败" in t:
+        screenshot("ocr-failure")
+        raise RuntimeError("PaddleOCR synthetic self-test failed: "+t[-1200:])
+else:
+    screenshot("ocr-timeout")
+    raise RuntimeError("PaddleOCR synthetic self-test timed out")
+screenshot("ocr")

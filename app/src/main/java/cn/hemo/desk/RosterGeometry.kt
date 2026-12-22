@@ -3,13 +3,16 @@ package cn.hemo.desk
 // Header anchors determine columns; no guessed names or identifiers from an unlabelled table.
 internal fun reconstructRoster(cells:List<LabOcrBox>):String{
     val rows=visualRows(cells.filter{it.text.isNotBlank()&&it.right>it.left&&it.bottom>it.top})
-    fun type(s:String)=when(s.replace(Regex("\\s+"),"")){
-        "姓名","患者姓名"->0
-        "患者ID","患者编号","病人ID","医院ID"->1
-        "性别"->2
-        "年龄"->3
-        "班次","透析班次"->4
-        else->-1
+    fun type(s:String):Int{
+        val n=s.replace(Regex("[\\s:：()（）_·-]+"),"").uppercase()
+        return when{
+            n in setOf("姓名","患者姓名","病人姓名")||n.contains("姓名")->0
+            n in setOf("患者ID","患者编号","病人ID","病人编号","医院ID","住院号","病案号","就诊卡号")||n.contains("患者ID")||n.contains("患者编号")->1
+            n=="性别"||n.contains("性别")->2
+            n=="年龄"||n.startsWith("年龄")->3
+            n in setOf("班次","透析班次","透析时段")->4
+            else->-1
+        }
     }
     val index=rows.indexOfFirst{row->row.any{type(it.text)==0}&&row.any{type(it.text)==1}}
     if(index<0)return ""

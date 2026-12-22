@@ -16,17 +16,18 @@ import org.xml.sax.helpers.DefaultHandler
 
 val channels=listOf("硅基流动","PG Gemini","Claude","OpenAI","自定义")
 val protocols=listOf("Chat Completions","Gemini 原生","Claude 原生")
-@Serializable data class Channel(val base:String="",val key:String="",val model:String="",val protocol:String=protocols.first())
+@Serializable data class Channel(val base:String="",val key:String="",val model:String="",val protocol:String=protocols.first(),val allowInsecureHttp:Boolean=false)
 fun defaults(name:String)=Channel(base=when(name){
     "硅基流动"->"https://api.siliconflow.cn/v1"
     "OpenAI"->"https://api.openai.com/v1"
     else->""
 })
 class OnlineError(message:String):IOException(message)
-fun endpoint(base:String):String{
+fun endpoint(base:String,allowInsecureHttp:Boolean=false):String{
     val url=runCatching{URI(base.trim())}.getOrNull()
-    if(url==null || url.scheme?.lowercase() !in setOf("http","https") || url.host.isNullOrBlank() || url.rawUserInfo!=null || url.rawQuery!=null || url.rawFragment!=null)
-        throw OnlineError("请输入完整 HTTP 或 HTTPS 接口地址，不含密钥、参数或用户信息")
+    val scheme=url?.scheme?.lowercase()
+    if(url==null || (scheme!="https"&&!(allowInsecureHttp&&scheme=="http")) || url.host.isNullOrBlank() || url.rawUserInfo!=null || url.rawQuery!=null || url.rawFragment!=null)
+        throw OnlineError(if(scheme=="http")"HTTP 是明文传输，请在接口配置中明确允许后仅用于可信局域网测试" else "请输入完整 HTTPS 接口地址，不含密钥、参数或用户信息")
     return url.toASCIIString().trimEnd('/')
 }
 fun explain(e:Throwable):String=when(e){
@@ -648,7 +649,7 @@ fun Channel.headers():Map<String,String>{
     }
 }
 suspend fun Channel.models():List<String>{
-    val res=http(endpoint(base)+"/models",headers=headers())
+    val res=http(endpoint(base,allowInsecureHttp)+"/models",headers=headers())
     val ids=if(protocol==protocols[1])res.arr("models").map{it.str("name").removePrefix("models/")} else res.arr("data").map{it.str("id")}
     return ids.filter{it.isNotBlank()}.distinct().sorted()
 }
@@ -661,7 +662,7 @@ fun answerText(res:JsonObject,protocol:String):String{
     return answer?.trim()?.takeIf{it.isNotEmpty()}?:throw OnlineError("未收到文本，请核对协议、模型或服务端限制")
 }
 suspend fun Channel.request(question:String,probe:Boolean=false):String{
-    val root=endpoint(base)
+    val root=endpoint(base,allowInsecureHttp)
     if(model.isBlank())throw OnlineError("请选择或填写模型 ID")
     val system=if(probe)"Return OK." else "仅用于公开医学知识学习。用中文解释概念、机制和证据局限。不得提供个体化诊疗、处方或剂量。不要编造文献或声称已联网查证。急症应提示立即寻求现场医疗帮助。"
     val prompt=if(probe)"OK" else question

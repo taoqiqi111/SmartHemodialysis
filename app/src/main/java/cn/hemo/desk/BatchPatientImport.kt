@@ -43,16 +43,18 @@ internal fun appendRoster(d:Desk,hospital:String,rows:List<RosterRow>):Desk{
     var verified by remember{mutableStateOf(false)}
     var status by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
+    var progressText by remember{mutableStateOf("")}
     var pages by remember{mutableStateOf(emptyList<Page>())}
     val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
         if(uris.isNotEmpty()){
             if(uris.size>6){status="每批最多6张表格图片"}
             else{busy=true;scope.launch{
                 try{
-                    pages=uris.map{scan(ctx,it,rosterTable=true)}
+                    pages=uris.map{scan(ctx,it,rosterTable=true,onProgress={progressText=it})}
                     raw=pages.joinToString("\n"){it.raw}
                     rows=emptyList();selected=emptySet();verified=false
                     status=pages.map{it.error}.filter{it.isNotBlank()}.joinToString("；").ifBlank{"请逐行核对并修正 OCR 文本后解析"}
+                    progressText=""
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){status=e.message.orEmpty()}
                 finally{busy=false}
@@ -60,11 +62,13 @@ internal fun appendRoster(d:Desk,hospital:String,rows:List<RosterRow>):Desk{
         }
     }
     CardArea{
-        Label("批量患者导入（仅合成资料测试）",18,bold=true)
+        Label("批量患者导入",18,bold=true)
+        Label("首次使用自动下载约31MB OCR 模型；图片只在本机识别，不上传 OCR 服务。保存前必须逐行核对。",13,Muted)
         Field("患者 ID 所属医院（含院区）",hospital){hospital=it;verified=false;selected=emptySet()}
         Label("支持有姓名、患者 ID 表头的表格图片，或粘贴每行 姓名|患者ID|性别|年龄|班次。不能使用样本号。",13,Muted)
         OutlinedButton({album.launch(arrayOf("image/*"))},enabled=!busy){Text("选择患者表格图片")}
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(progressText.isNotBlank())Label(progressText,13,Ocean)
         pages.forEach{Picture(it.bytes);Selection(it.originalRaw)}
         Field("待核对文本（可修改）",raw,true){raw=it;rows=emptyList();selected=emptySet();verified=false}
         OutlinedButton({

@@ -44,6 +44,7 @@ interface PatientStorage {
     @Insert fun markDetailLayout(row:DetailLayout)
     @Insert fun appendAudit(row:ChangeAudit)
     @Query("SELECT * FROM change_audit ORDER BY sequence DESC LIMIT :limit") fun recentAudit(limit:Int):List<ChangeAudit>
+    @Query("SELECT * FROM change_audit ORDER BY sequence ASC") fun allAudit():List<ChangeAudit>
     @Query("DELETE FROM change_audit") fun clearAudit()
 
     @Query("SELECT * FROM patient_entry ORDER BY position,id") fun patients():List<PatientEntry>

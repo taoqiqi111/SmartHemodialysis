@@ -12,8 +12,9 @@ android {
         applicationId = "cn.hemo.desk.online"
         minSdk = 37
         targetSdk = 37
-        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 127
-        versionName = "0.3.0-dev.4"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 128
+        versionName = "0.3.0-dev.5"
     }
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -41,6 +42,7 @@ android {
             }
         }
     }
+    packaging { jniLibs { useLegacyPackaging = false } }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -60,5 +62,8 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.21.1")
+    implementation("org.opencv:opencv:4.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }

@@ -72,6 +72,14 @@ internal object SecureDocuments{
     @Synchronized fun migrateLegacy(c:Context){
         pdfDir(c).listFiles().orEmpty().filter{it.isFile&&safe.matches(it.name)}.forEach{bytes(c,it.name)}
     }
+    @Synchronized fun retainOnly(c:Context,names:Set<String>){
+        val keep=names.filter{safe.matches(it)}.toSet()
+        dir(c).listFiles().orEmpty().forEach{f->
+            val name=when{f.name.endsWith(".enc.bak")->f.name.removeSuffix(".enc.bak");f.name.endsWith(".enc")->f.name.removeSuffix(".enc");else->null}
+            if(name!=null&&name !in keep)AtomicFile(File(dir(c),name+".enc")).delete()
+        }
+        pdfDir(c).listFiles().orEmpty().filter{it.isFile&&safe.matches(it.name)&&it.name !in keep}.forEach{it.delete()}
+    }
     @Synchronized fun reader(c:Context,name:String):File?{
         if(!safe.matches(name))return null
         val file=File(cache(c),name)

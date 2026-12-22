@@ -431,6 +431,14 @@ fun PdfViewer(
     onFullScreen: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
+    var externalConfirm by remember(file.absolutePath){mutableStateOf(false)}
+    if(externalConfirm)AlertDialog(
+        onDismissRequest={externalConfirm=false},
+        title={Text("向外部阅读器提供 PDF？")},
+        text={Text("将向所选外部应用提供一份临时明文 PDF。外部应用可能保存、复制或同步该文件；仅在可信阅读器中继续。")},
+        confirmButton={TextButton({externalConfirm=false;openPdfExternally(ctx,file)}){Text("继续打开")}},
+        dismissButton={TextButton({externalConfirm=false}){Text("取消")}}
+    )
     val handle = remember(file.absolutePath, file.lastModified()) {
         runCatching { PdfHandle(file) }.getOrNull()
     }
@@ -440,7 +448,7 @@ fun PdfViewer(
     if (handle == null || handle.pageCount <= 0) {
         CardArea {
             Label("无法打开此 PDF 文件（可能已损坏或已被移除）。", 14, Peach)
-            OutlinedButton({ openPdfExternally(ctx, file) }) { Text("尝试外部打开") }
+            OutlinedButton({ externalConfirm=true }) { Text("尝试外部打开") }
         }
         return
     }
@@ -477,7 +485,7 @@ fun PdfViewer(
         ) {
             Choices(listOf("自适应", "原版面"), mode) { mode = it }
             Spacer(Modifier.weight(1f))
-            TextButton({ openPdfExternally(ctx, file) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+            TextButton({ externalConfirm=true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
                 Text("外部打开")
             }
             if (onFullScreen != null) {

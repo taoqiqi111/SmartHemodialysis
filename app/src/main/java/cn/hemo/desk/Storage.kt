@@ -93,13 +93,20 @@ class DeskModel(app:Application):AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             try{
-                data=withContext(Dispatchers.IO){SecureDocuments.migrateLegacy(getApplication<Application>());loadOrMigrate()}
+                data=withContext(Dispatchers.IO){
+                    val app=getApplication<Application>()
+                    SecureDocuments.migrateLegacy(app)
+                    val loaded=loadOrMigrate()
+                    SecureDocuments.retainOnly(app,loaded.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet())
+                    loaded
+                }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error="无法读取或迁移本机记录，请检查设备密钥或存储空间。未覆盖原始数据。"}
         }
     }
     suspend fun auditHistory()=withContext(Dispatchers.IO){repository.recentAudit()}
-    fun write(new:Desk,images:Map<String,ByteArray> = emptyMap(),reset:Boolean=false,restoredPdfs:Map<String,ByteArray> = emptyMap(),restoredTranslations:Map<String,String> = emptyMap(),finished:()->Unit={}){
+    suspend fun auditSnapshot()=withContext(Dispatchers.IO){repository.auditSnapshot()}
+    fun write(new:Desk,images:Map<String,ByteArray> = emptyMap(),reset:Boolean=false,restoredPdfs:Map<String,ByteArray> = emptyMap(),restoredTranslations:Map<String,String> = emptyMap(),restoredAudits:List<LocalAuditEvent>?=null,finished:()->Unit={}){
         val previous=data?:return
         if(busy)return
         busy=true
@@ -114,6 +121,7 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                         require(restoredPdfs.keys.all{key->new.records.any{it.pdfFile==key}}){"PDF 附件索引异常"}
                         restoredPdfs.forEach{(old,bytes)->created[old]=savePdfBytes(getApplication<Application>(),bytes,"restore").first}
                         validateTranslationSnapshot(restoredTranslations).forEach{(k,v)->if(TranslationArchive.store(k,v))addedTranslations+=k}
+                        restoredAudits?.let(::validateAuditSnapshot)
                         val adjusted=new.copy(records=new.records.map{r->created[r.pdfFile]?.let{r.copy(pdfFile=it)}?:r})
                         db.runInTransaction(Runnable{
                         validateDatabaseLayout(adjusted)
@@ -121,7 +129,8 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                         if(reset){repository.clear();repository.clearAudit();db.data().clear()}
                         images.forEach{(id,bytes)->put(id,bytes)}
                         repository.persist(if(reset)null else previous,adjusted)
-                        repository.appendAudit(auditChange(previous,adjusted,if(reset)"清空" else if(restoredPdfs.isNotEmpty())"恢复备份" else "保存"))
+                        if(restoredAudits!=null)repository.restoreAudit(restoredAudits)
+                        repository.appendAudit(auditChange(previous,adjusted,if(reset)"清空" else if(restoredPdfs.isNotEmpty()||restoredAudits!=null)"恢复备份" else "保存"))
                         })
                         saved=true
                         if(reset){
@@ -135,6 +144,11 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                     }
                 }
                 data=committed
+                if(!reset){
+                    val oldPdfs=previous.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet()
+                    val newPdfs=committed.records.map{it.pdfFile}.filter{it.isNotBlank()}.toSet()
+                    (oldPdfs-newPdfs).forEach{SecureDocuments.remove(getApplication<Application>(),it)}
+                }
                 finished()
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error="保存失败，请检查记录、可用空间后重试"}

@@ -45,7 +45,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             try{
                 val result=uris.mapIndexed{i,u->
                     progress="正在本机识别  ${i+1} / ${uris.size}"
-                    scan(ctx,u)
+                    scan(ctx,u,onProgress={message->progress=message})
                 }
                 pages=result
                 val raw=combinePages(pages.map{it.raw})
@@ -264,7 +264,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             try{
                 val result=uris.mapIndexed{i,u->
                     progress="正在本机识别  ${i+1} / ${uris.size}"
-                    scan(ctx,u,labTable=lab)
+                    scan(ctx,u,labTable=lab,onProgress={message->progress=message})
                 }
                 pages=result
                 val raw=combinePages(pages.map{it.raw})

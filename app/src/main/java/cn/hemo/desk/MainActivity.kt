@@ -179,15 +179,21 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
                     "公开文献语义检索"->PublicRetrieval(d,::open)
                     "加密备份"->BackupScreen(vm,d)
+                    "OCR 模型"->PaddleOcrSettings()
                     "本机操作记录"->{
                         val history by produceState<List<LocalAuditEvent>?>(null,d){value=runCatching{vm.auditHistory()}.getOrNull()}
-                        Label("最近50条本机保存操作，仅为变更计数，不是正式临床审计。",13,Muted)
+                        Label("最近50条本机变更摘要；完整历史随加密备份保存。不是正式临床审计。",13,Muted)
                         history?.let{events->
                             if(events.isEmpty())Empty("暂无操作记录")
                             events.forEach{event->CardArea{
                                 Label(event.action+" · "+event.at,14,bold=true)
                                 Label("档案 新增 "+event.patientsAdded+" / 修改 "+event.patientsChanged+" / 移除 "+event.patientsRemoved,13,Muted)
                                 Label("记录 新增 "+event.recordsAdded+" / 修改 "+event.recordsChanged+" / 移除 "+event.recordsRemoved,13,Muted)
+                                val pf=event.patientFieldChanges.values.flatten().distinct().joinToString("、")
+                                val rf=event.recordFieldChanges.values.flatten().distinct().joinToString("、")
+                                if(pf.isNotBlank())Label("档案变更："+pf,12,Muted)
+                                if(rf.isNotBlank())Label("记录变更："+rf,12,Muted)
+                                if(event.configurationChanged)Label("接口或应用配置发生变更",12,Muted)
                             }}
                         }?:Label("正在读取或无法读取操作记录",13,Muted)
                     }
@@ -243,12 +249,13 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
                             Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步或自动备份。",14,Muted)
                             Item("加密备份与恢复","密码保护 · 不包含API密钥",Icons.Outlined.FolderOpen){push("加密备份")}
-                            Item("本机操作记录","最近50条保存摘要",Icons.Outlined.Description){push("本机操作记录")}
+                            Item("本机操作记录","最近50条摘要；完整历史随备份保存",Icons.Outlined.Description){push("本机操作记录")}
                             Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
                         }
                         CardArea{
                             Label("功能状态",17,bold=true)
-                            Label("中文图片识别  ·  内置离线模型")
+                            Item("PaddleOCR 模型管理","PP-OCRv6-small · 首次下载约31MB",Icons.Outlined.DocumentScanner){push("OCR 模型")}
+                            Label("中文图片识别 · PaddleOCR / ONNX Runtime / OpenCV；ML Kit 备用")
                             Label("Europe PMC 可联网检索并阅读开放获取全文。配置 API 后可在线问答。自动审方、危急值监测与系统通知尚未启用。",14,Muted)
                         }
                     }

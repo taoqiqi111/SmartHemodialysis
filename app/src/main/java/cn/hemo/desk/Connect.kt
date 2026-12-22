@@ -78,6 +78,13 @@ private class RequestState(private val scope:CoroutineScope,private val onMessag
             else->"兼容接口填到 /v1，无需附加 /chat/completions"
         },13,Muted)
         Field("Base URL",cfg.base){if(ready){cfg=cfg.copy(base=it.trim(),key="");ids=emptyList();req.message=""}}
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Checkbox(cfg.allowInsecureHttp,{if(ready)cfg=cfg.copy(allowInsecureHttp=it)})
+            Column(Modifier.weight(1f)){
+                Label("允许 HTTP 明文接口",14,bold=true)
+                Label("仅用于可信局域网测试；API 密钥和内容可能被监听，禁止发送患者资料。",12,Peach)
+            }
+        }
         OutlinedTextField(cfg.key,{if(ready){cfg=cfg.copy(key=it.trim());ids=emptyList();req.message=""}},
             label={Text("API Key")},singleLine=true,modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation())
         Field("模型 ID",cfg.model){if(ready){cfg=cfg.copy(model=it.trim());req.message=""}}
@@ -97,7 +104,7 @@ private class RequestState(private val scope:CoroutineScope,private val onMessag
     if(ready){
         ButtonBar("保存并使用 $name",Icons.Outlined.Check){
             try{
-                endpoint(cfg.base);cfg.headers()
+                endpoint(cfg.base,cfg.allowInsecureHttp);cfg.headers()
                 if(cfg.model.isBlank())throw OnlineError("请填写模型 ID")
                 save(d.copy(connections=d.connections+(name to cfg),activeChannel=name))
             }catch(e:Exception){req.message=explain(e)}
