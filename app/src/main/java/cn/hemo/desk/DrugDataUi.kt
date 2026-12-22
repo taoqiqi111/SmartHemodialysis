@@ -45,7 +45,8 @@ import kotlinx.coroutines.Job
 }
 @Composable fun DrugDatabaseScreen(collect:(Record)->Unit){
     val ctx=LocalContext.current;val scope=rememberCoroutineScope()
-    var tab by remember{mutableStateOf("联网药品库")}
+    var tab by remember{mutableStateOf("厂家说明书")}
+    var reader by remember{mutableStateOf<PublicDrugLabel?>(null)}
     var input by remember{mutableStateOf("")}
     var kind by remember{mutableStateOf("药名")}
     var offset by remember{mutableStateOf(0)}
@@ -71,8 +72,10 @@ import kotlinx.coroutines.Job
         if(uris.isNotEmpty()&&accepted)run{stats=importDdi(ctx,uris);status="导入完成，以下为实际数据量"}
     }
     Banner("公共药品数据中心 · 仅供研究和合成病例验证。美国上市标签不等于中国批准制剂；所有网络检索只允许输入公开药品标识。")
-    Choices(listOf("联网药品库","相互作用数据库","国内药品核验"),tab){if(!busy){tab=it;status=""}}
-    if(tab=="联网药品库"){
+    Choices(listOf("厂家说明书","联网药品库","相互作用数据库","国内药品核验"),tab){if(!busy){tab=it;status=""}}
+    if(tab=="厂家说明书"){
+        DailyManufacturerScreen(collect)
+    }else if(tab=="联网药品库"){
         CardArea{
             Choices(listOf("药名","NDC","RxCUI"),kind){if(!busy){kind=it;offset=0;results=emptyList();concepts=emptyList()}}
             Field("通用名、商品名或产品编号（支持已知中文别名）",input){if(!busy){input=it;offset=0;results=emptyList();concepts=emptyList()}}
@@ -91,6 +94,7 @@ import kotlinx.coroutines.Job
             Label("标签版本："+r.version.ifBlank{"未知"}+" · "+r.marketing.ifBlank{"营销类别未知"},12,Muted)
             var show by remember(r.id){mutableStateOf(false)}
             TextButton({show=!show}){Text(if(show)"收起标签" else "展开全部返回章节")}
+            OutlinedButton({reader=r},enabled=!busy){Text("阅读 / Google 中文翻译")}
             if(show)r.sections.forEach{(name,body)->Label(name,15,Ink,true);SelectionContainer{Label(body,13)}}
             PublicSourceLink("openFDA 原始记录",r.source)
             if(r.setId.matches(Regex("[0-9a-fA-F-]{36}")))PublicSourceLink("DailyMed 原始标签与历史", "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid="+r.setId)
@@ -128,5 +132,6 @@ import kotlinx.coroutines.Job
     }
     if(busy){LinearProgressIndicator(Modifier.fillMaxWidth());TextButton({job?.cancel()}){Text("取消")}}
     if(status.isNotBlank())Label(status,13,Ocean)
+    reader?.let{r->LabelReader(r,{reader=null},collect)}
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("下载并替换公开索引？")},text={Text("将从 DDInter 官网下载8份公开 CSV。只发送文件请求，不发送患者或用药清单。请确认符合非商业许可。")},confirmButton={TextButton({confirm=false;run{stats=downloadDdi(ctx){status=it};status="官方文件导入完成，实际数量见上方"}}){Text("下载")}},dismissButton={TextButton({confirm=false}){Text("取消")}})
 }

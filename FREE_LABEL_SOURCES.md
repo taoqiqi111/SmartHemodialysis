@@ -1,0 +1,3 @@
+# 免费药品说明书与翻译
+DailyMed v2 /spls 搜索：https://dailymed.nlm.nih.gov/dailymed/webservices-help/v2/spls_api.cfm 。支持 drug_name/manufacturer/page/pagesize，查询结果包含 SETID、版本、标题、发布日期；标题中的企业可能是标签提交方。原始 PDF/网页打开当前版，必须核对版本。openFDA：https://open.fda.gov/apis/drug/label/ 。仅在唯一 SETID+版本一致时读取 API 正文；API 可能漏掉章节、表格、图片，不宣称完整。RxNorm 保留。NMPA 免费核验 https://datasearch.nmpa.gov.cn/ ；国内厂家说明书搜索在外部浏览器执行，用户选择来源，非自动爬取。
+Google ML Kit https://developers.google.com/ml-kit/language/translation/android ，免费端侧模型 17.0.3，首次需联网下载；不使用未公开的 Google 网页接口作为新药品翻译依赖。按章节翻译、原文不变、显示 Translated by Google，须核对医学译文。译文仅当前阅读会话，收藏英文原文（待审核）。本次不改变既有文献翻译。Google attribution https://developers.google.com/ml-kit/language/translation/translation-terms 。真实设备模型可用性、翻译质量和 API 需验收；未上传患者资料。
