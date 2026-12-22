@@ -113,12 +113,14 @@ class DeskTest {
             20 血小板* 377 ↑ 125-350 10^9/L
             采样时间：2026-08-04 08:18
         """.trimIndent()
-        val out=suggestions(raw)
-        assertTrue(out.contains("红细胞 3.92 10^12/L"))
-        assertTrue(out.contains("嗜酸细胞百分比 2.5 %"))
-        assertTrue(out.contains("血红蛋白 115 g/L"))
-        assertTrue(out.contains("血小板 377 10^9/L"))
-        assertEquals("2026-08-04",extractLabHeaderDate(raw))
+        val draft=labDraft(raw)
+        assertEquals("2026-08-04",draft.metadata.sampleDate)
+        val keys=draft.rows.map{it.key}
+        assertTrue(keys.contains("红细胞"))
+        assertTrue(keys.contains("嗜酸细胞百分比"))
+        assertTrue(keys.contains("血红蛋白"))
+        assertTrue(keys.contains("血小板"))
+        assertEquals("↑",draft.rows.first{it.key=="血小板"}.flag)
         assertNotNull(findLabReference("血小板"))
         assertTrue(labReferenceList.size>=34)
     }
