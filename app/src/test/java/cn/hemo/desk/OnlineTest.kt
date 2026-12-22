@@ -60,12 +60,15 @@ class OnlineTest {
         assertTrue(runCatching{parseGoogleTranslate("""[[]]""")}.isFailure)
     }
     @Test fun weChatHtmlParse(){
-        val html="""<html><body><h1 id="activity-name">血透钙磷管理要点</h1><a id="js_name">肾内研习社</a><div id="js_content"><p>高磷饮食需控制。</p><img data-src="https://mmbiz.qpic.cn/mmbiz_png/demo/0?wx_fmt=png" /></div><div id="js_pc_qr_code"></div></body></html>"""
+        val html="""<html><body><h1 id="activity-name">血透钙磷管理要点</h1><a id="js_name">肾内研习社</a><div id="js_content" style="visibility:hidden;opacity:0;"><p style="color:#ab1942;">高磷饮食需控制。</p><script>alert(1)</script><img data-src="https://mmbiz.qpic.cn/mmbiz_png/demo/0?wx_fmt=png" /></div><div id="js_pc_qr_code"></div></body></html>"""
         val art=parseWeChatHtml(html)
         assertEquals("血透钙磷管理要点",art.title)
         assertEquals("肾内研习社",art.account)
         assertTrue(art.text.contains("高磷饮食需控制。"))
         assertEquals(1,art.imageUrls.size)
+        assertTrue(art.rawHtml.contains("color:#ab1942"))
+        assertTrue(art.rawHtml.contains("""src="https://mmbiz.qpic.cn/mmbiz_png/demo/0?wx_fmt=png""""))
+        assertFalse(art.rawHtml.contains("alert(1)"))
     }
     @Test fun chatResponse(){
         assertEquals("A",answerText(obj("""{"choices":[{"message":{"content":"A"}}]}"""),protocols[0]))
