@@ -20,6 +20,14 @@ class P2ClinicalTest{
         assertEquals("今日复查",row.reviewState(LocalDate.parse("2026-12-21")))
         assertEquals("待复查",row.reviewState(LocalDate.parse("2026-12-20")))
     }
+    @Test fun latestEventCanClearOldReviewDateAndRemovedAccessIsNotActive(){
+        val a=accessRecord("P","A1","2026-11-01","日常检查",next="2026-12-01")
+        val b=accessRecord("P","A1","2026-11-20","拔除/废弃",status="已拔除",next="")
+        val row=accessOverviews(listOf(a,b)).single()
+        assertEquals("",row.nextReview)
+        val patient=Patient(id="P",code="P",name="Synthetic")
+        assertEquals(0,longitudinalSummary(patient,listOf(a,b),LocalDate.parse("2026-12-22")).accessCount)
+    }
     @Test fun accessMeasurementsAndDatesAreValidated(){
         val base=Record(owner="P",kind="通路",title="AVF检查",accessEvent=AccessEvent(accessId="A",type="AVF",event="日常检查"))
         assertTrue(runCatching{validateCareRecord(base.copy(accessEvent=base.accessEvent!!.copy(stenosisPercent="101")),emptyList())}.isFailure)

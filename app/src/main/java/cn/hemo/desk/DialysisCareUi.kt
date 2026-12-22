@@ -91,7 +91,7 @@ private fun displayNum(x:Double?)=x?.let{String.format(Locale.US,"%.2f",it)}?:"�
     Choices(listOf("AVF","AVG","CVC","其他"),a.type){change(a.copy(type=it))}
     Choices(listOf("左侧","右侧","其他"),a.side){change(a.copy(side=it))}
     Field("部位",a.site){change(a.copy(site=it))}
-    Choices(listOf("使用中","成熟待评估","暂未使用","功能异常待评估","已失功","已拔除"),a.accessStatus.ifBlank{"使用中"}){change(a.copy(accessStatus=it))}
+    Choices(listOf("未记录","使用中","成熟待评估","暂未使用","功能异常待评估","已失功","已拔除"),a.accessStatus.ifBlank{"未记录"}){change(a.copy(accessStatus=if(it=="未记录")"" else it))}
     Field("建立日期（yyyy-MM-dd）",a.establishedDate){change(a.copy(establishedDate=it))}
     Choices(listOf("建立","日常检查","穿刺","超声","狭窄/血栓记录","PTA","手术","感染评估","拔除/废弃","其他"),a.event){change(a.copy(event=it))}
     Field("震颤检查",a.thrill){change(a.copy(thrill=it))}

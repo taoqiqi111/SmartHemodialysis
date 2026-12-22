@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
     Choices(kinds+listOf("时间轴","长期总结","通路管理","报告中心"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
-    if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
+    if(tab !in listOf("时间轴","长期总结","通路管理","报告中心"))ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="透析"){
         DialysisTrendCard(list)
         val sessions=list.filter{it.treatmentSession!=null}

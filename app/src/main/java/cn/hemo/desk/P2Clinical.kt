@@ -22,7 +22,7 @@ fun accessOverviews(records:List<Record>):List<AccessOverview>{
         val latest=ordered.lastOrNull()?:return@mapNotNull null
         val a=latest.accessEvent?:return@mapNotNull null
         val status=a.accessStatus.ifBlank{if(a.event.contains("拔除")||a.event.contains("废弃"))"已拔除" else "状态未记录"}
-        val next=ordered.asReversed().firstNotNullOfOrNull{it.accessEvent?.nextReview?.takeIf{v->v.isNotBlank()}}.orEmpty()
+        val next=a.nextReview
         AccessOverview(id,a.type,a.side,a.site,status,
             ordered.firstNotNullOfOrNull{it.accessEvent?.establishedDate?.takeIf{v->v.isNotBlank()}}.orEmpty(),
             latest.date,next,ordered.size,latest,ordered.asReversed())
@@ -55,7 +55,7 @@ fun longitudinalSummary(patient:Patient,records:List<Record>,on:LocalDate=LocalD
         rows.count{it.kind=="用药"&&!it.done},labs.size,latest.values.take(12),
         sessions.size,sessions.firstOrNull()?.date.orEmpty(),urr,ktv,
         pending.size,pending.count{runCatching{LocalDate.parse(it.date).isBefore(on)}.getOrDefault(false)},
-        accesses.count{it.status!="已拔除"&&it.status!="已失功"},accesses.count{it.reviewState(on)=="已逾期"},
+        accesses.count{it.status in listOf("使用中","成熟待评估","暂未使用","功能异常待评估")},accesses.count{it.status in listOf("使用中","成熟待评估","暂未使用","功能异常待评估")&&it.reviewState(on)=="已逾期"},
         rows.count{it.kind=="症状"||it.specialty.symptom.onset.isNotBlank()},
         rows.count{it.kind=="宣教"||it.education!=null})
 }
