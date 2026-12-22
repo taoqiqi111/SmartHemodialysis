@@ -154,7 +154,22 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
         }
         if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
-        if(r.kind=="资料")Label(r.source,13,Muted) else Selection(r.source)
+        if(r.kind=="资料"){
+            Label(r.source,13,Muted)
+            val info=r.documentInfo
+            Label(listOf(info.format,info.completeness,info.version,info.product,info.manufacturer,info.approvalNumber).filter{it.isNotBlank()}.joinToString(" · "),13,Muted)
+            val cards=remember(r){extractCards(r)}
+            if(cards.isNotEmpty()){
+                var expanded by remember(r.id){mutableStateOf(false)}
+                TextButton({expanded=!expanded}){Text(if(expanded)"收起原文知识卡" else "展开原文知识卡（"+cards.size+"）")}
+                if(expanded)cards.forEach{card->
+                    HorizontalDivider()
+                    Label(card.title,16,Ocean,true)
+                    Label("原文字符 "+(card.start+1)+"–"+card.end+" · 未审核",12,Muted)
+                    androidx.compose.foundation.text.selection.SelectionContainer{Label(card.excerpt,14)}
+                }
+            }
+        } else Selection(r.source)
     }
     if(r.photo.isNotBlank()) r.photo.split(",").forEach{id->
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}

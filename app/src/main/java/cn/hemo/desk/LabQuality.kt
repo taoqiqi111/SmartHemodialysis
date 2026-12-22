@@ -70,8 +70,8 @@ fun checkLabIdentity(meta:LabMetadata,selected:Patient?,people:List<Patient>):Id
     if(name.isNotBlank()&&!name.equals(selected.name.trim(),true))return IdentityCheck.CONFLICT
     val byId=people.filter{id.isNotBlank()&&it.code.equals(id,true)}
     if(byId.any{it.id!=selected.id})return IdentityCheck.CONFLICT
-    if(name.isNotBlank()&&people.count{it.name.trim().equals(name,true)}>1&&byId.none{it.id==selected.id})return IdentityCheck.AMBIGUOUS
     if(id.isNotBlank()&&byId.isEmpty())return IdentityCheck.EXTERNAL_ID_UNLINKED
+    if(name.isNotBlank()&&people.count{it.name.trim().equals(name,true)}>1&&byId.none{it.id==selected.id})return IdentityCheck.AMBIGUOUS
     return IdentityCheck.MATCH
 }
 fun comparableRow(row:ResultRow):ResultRow{

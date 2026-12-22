@@ -151,8 +151,9 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     }
                     "AI 助手"->OnlinePage(d,vm.onlineSession,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
                     "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
+                    "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
                     "知识库"->{
-                        ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
+                        ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}
                         var q by remember{mutableStateOf("")}
                         Field("搜索原文、标题与标签，空格分词",q){q=it}
                         var group by remember{mutableStateOf("全部")}
@@ -173,6 +174,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "设置"->{
                         CardArea{
                             Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 Europe PMC",Icons.Outlined.Settings){push("接口配置")}
+                            Item("任务模型配置","任务独立渠道及模型 · 合成资料测试",Icons.Outlined.Settings){push("任务模型配置")}
                         }
                         CardArea{
                             Label("本机数据",17,bold=true)

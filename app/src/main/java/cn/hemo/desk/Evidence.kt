@@ -45,6 +45,8 @@ fun patientContext(d:Desk,id:String):PatientContext?{
 }
 fun contextSummary(c:PatientContext):String=buildString{
     appendLine("病史："+c.patient.history.ifBlank{"未录入"})
+    val m=c.patient.clinical
+    listOf("原发病" to m.primaryDisease,"合并症" to m.comorbidities,"过敏史" to m.allergies,"不耐受" to m.intolerance,"既往治疗" to m.priorTreatment,"住院史" to m.hospitalHistory,"残余尿量" to m.residualUrine,"已确认事实" to m.confirmedNotes).forEach{(k,v)->appendLine(k+"："+v.ifBlank{"未录入"})}
     c.patient.reviews.firstOrNull()?.let{r->appendLine("透析："+r.date+" · "+r.access+" · HD "+r.hd+" · HDF "+r.hdf+" · HP "+r.hp+" · 干体重 "+r.dryKg)}
     appendLine("化验（最多最近12份，原单位）：")
     c.labs.take(12).forEach{r->appendLine(r.date+" "+r.group+" "+r.rows.take(80).joinToString("；"){it.key+" "+it.value+" "+it.unit})}
@@ -55,4 +57,3 @@ fun contextSummary(c:PatientContext):String=buildString{
     appendLine("待复查："+c.rechecks.joinToString("；"){it.date+" "+it.title}.ifBlank{"未录入"})
 }
 fun syntheticStudyPrompt()="程序生成的虚拟教学场景：维持性血液透析，反复在透析约2小时后腹痛。发作时血压、超滤量、腹痛性质、基础疾病和用药均未知。请整理危险病因、鉴别诊断、机制、待补充信息及证据检索词。不得编造文献、生成实际处方或声称完成联网检索。"
-

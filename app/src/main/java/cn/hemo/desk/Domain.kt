@@ -7,10 +7,13 @@ import java.util.UUID
 fun uid() = UUID.randomUUID().toString()
 fun today() = LocalDate.now().toString()
 @Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false,
-    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList()){
+    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory()){
     fun withReview(row:DialysisReview)=copy(reviews=(reviews.filterNot{it.date==row.date}+row).sortedByDescending{it.date})
     fun summary()=listOf(code,sex,age.takeIf{it.isNotBlank()}?.plus(" 岁").orEmpty(),schedule).filter{it.isNotBlank()}.joinToString("  ")
 }
+@Serializable data class ClinicalMemory(val primaryDisease:String="",val comorbidities:String="",val allergies:String="",val intolerance:String="",val priorTreatment:String="",val hospitalHistory:String="",val residualUrine:String="",val confirmedNotes:String="")
+@Serializable data class StudyRoute(val channel:String="",val model:String="")
+@Serializable data class DocumentInfo(val format:String="",val completeness:String="未核验",val version:String="",val manufacturer:String="",val product:String="",val approvalNumber:String="")
 @Serializable data class DialysisReview(
     val date:String=today(),val access:String="",val signs:String="",
     val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
@@ -21,9 +24,9 @@ fun today() = LocalDate.now().toString()
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
-    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata()
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo()
 )
-@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动") {
+@Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap()) {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
     fun upsert(p:Patient):Desk {
         require(p.name.isNotBlank() && p.code.isNotBlank()){"请填写姓名并检查档案编号"}

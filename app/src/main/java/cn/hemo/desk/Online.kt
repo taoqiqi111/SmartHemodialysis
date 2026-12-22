@@ -519,3 +519,38 @@ suspend fun Channel.request(question:String,probe:Boolean=false):String{
     }
     return answerText(http(root+path,body,headers()),protocol)
 }
+
+
+// No real patient image or user-entered data can enter this probe.
+suspend fun Channel.syntheticVisionProbe():String{
+    require(base.startsWith("https://",true)){"视觉测试仅支持 HTTPS"}
+    require(model.isNotBlank()){"请选择模型"}
+    val bmp=android.graphics.Bitmap.createBitmap(640,320,android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas=android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val paint=android.graphics.Paint().apply{color=android.graphics.Color.BLACK;textSize=26f;isAntiAlias=true}
+    listOf("SYNTHETIC TEST ONLY","Hb   105   g/L   115-150","K    4.5   mmol/L   3.5-5.5","Sample: 2026-01-01").forEachIndexed{i,s->canvas.drawText(s,18f,48f+i*65f,paint)}
+    val bytes=java.io.ByteArrayOutputStream().use{bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it);it.toByteArray()}
+    bmp.recycle()
+    val image=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
+    val prompt="Read the synthetic test image. Return visible items, values, units and intervals. Do not infer missing values or give medical advice."
+    val native=protocol==protocols[1]
+    require(protocol!=protocols[2]){"视觉探测支持 Gemini 原生及 OpenAI 兼容协议"}
+    if(native)require(model.matches(Regex("[a-zA-Z0-9_.-]+"))){"模型 ID 格式错误"}
+    val body=buildJsonObject{
+        if(native){
+            putJsonArray("contents"){addJsonObject{putJsonArray("parts"){
+                addJsonObject{put("text",prompt)}
+                addJsonObject{putJsonObject("inline_data"){put("mime_type","image/png");put("data",image)}}
+            }}}
+        }else{
+            put("model",model)
+            putJsonArray("messages"){addJsonObject{put("role","user");putJsonArray("content"){
+                addJsonObject{put("type","text");put("text",prompt)}
+                addJsonObject{put("type","image_url");putJsonObject("image_url"){put("url","data:image/png;base64,"+image)}}
+            }}}
+        }
+    }
+    val path=if(native)"/models/"+model+":generateContent" else "/chat/completions"
+    return answerText(http(endpoint(base)+path,body,headers()),protocol)
+}

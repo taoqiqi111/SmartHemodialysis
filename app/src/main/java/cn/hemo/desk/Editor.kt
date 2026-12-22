@@ -112,7 +112,19 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         DateField("首次透析时间",draft.firstDate){draft=draft.copy(firstDate=it)}
         if(draft.firstDate.isNotBlank()) TextButton({draft=draft.copy(firstDate="")}){Text("清除首次透析时间")}
         if(draft.schedule.isNotBlank()||!p?.schedule.isNullOrBlank()) Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
-        if(draft.history.isNotBlank()||!p?.history.isNullOrBlank()) Field("背景、过敏史与备注",draft.history,true){draft=draft.copy(history=it)}
+        Field("背景与备注",draft.history,true){draft=draft.copy(history=it)}
+    }
+    CardArea{
+        Label("长期临床记忆（人工核对）",18,bold=true)
+        val c=draft.clinical
+        Field("原发病",c.primaryDisease,true){draft=draft.copy(clinical=c.copy(primaryDisease=it))}
+        Field("合并症",c.comorbidities,true){draft=draft.copy(clinical=c.copy(comorbidities=it))}
+        Field("过敏史",c.allergies,true){draft=draft.copy(clinical=c.copy(allergies=it))}
+        Field("药物不耐受",c.intolerance,true){draft=draft.copy(clinical=c.copy(intolerance=it))}
+        Field("既往治疗反应",c.priorTreatment,true){draft=draft.copy(clinical=c.copy(priorTreatment=it))}
+        Field("住院及重要病史",c.hospitalHistory,true){draft=draft.copy(clinical=c.copy(hospitalHistory=it))}
+        Field("残余尿量（注明时间、单位）",c.residualUrine){draft=draft.copy(clinical=c.copy(residualUrine=it))}
+        Field("已确认临床事实（注明来源日期）",c.confirmedNotes,true){draft=draft.copy(clinical=c.copy(confirmedNotes=it))}
     }
     CardArea{
         Label("透析记录",18,bold=true)
@@ -248,6 +260,23 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         }
     }
     val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
+    val documentPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null){
+            worker=scope.launch{
+                progress="正在本机提取文档"
+                warning=""
+                try{
+                    val result=importMedicalDocument(ctx,uri)
+                    r=r.copy(title=r.title.ifBlank{result.name},notes=result.text,documentInfo=r.documentInfo.copy(format=result.format,completeness=result.completeness))
+                    confirm=false
+                    pages=emptyList()
+                    warning=result.warning
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){warning="文档导入失败："+(e.message?.take(120)?:"请检查格式")}
+                finally{progress=""}
+            }
+        }
+    }
     fun shoot(){
         runCatching{
             val f=File.createTempFile("scan",".jpg",File(ctx.cacheDir,"camera").apply{mkdirs()})
@@ -263,6 +292,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 OutlinedButton({shoot()}){Text("拍照")}
                 OutlinedButton({album.launch(arrayOf("image/*"))}){Text("选择图片")}
+                if(doc)OutlinedButton({documentPicker.launch(arrayOf("application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","text/plain"))}){Text("PDF/Word")}
             }
         }else {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -305,7 +335,19 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             "资料"->{
                 Choices(bookGroups,r.group){r=r.copy(group=it)}
                 Field("作者、公众号或链接",r.source){r=r.copy(source=it)}
-                Field("标签",r.tags){r=r.copy(tags=it)}
+                Field("标签",r.tags){r=r.copy(tags=it);confirm=false}
+                Field("版本 / 修订日期",r.documentInfo.version){r=r.copy(documentInfo=r.documentInfo.copy(version=it));confirm=false}
+                Label("文档格式："+r.documentInfo.format.ifBlank{"图片或文本"}+" · "+r.documentInfo.completeness,13,Muted)
+                if(r.group=="说明书"){
+                    Field("药品通用名及规格",r.documentInfo.product){r=r.copy(documentInfo=r.documentInfo.copy(product=it));confirm=false}
+                    Field("生产厂家",r.documentInfo.manufacturer){r=r.copy(documentInfo=r.documentInfo.copy(manufacturer=it));confirm=false}
+                    Field("批准文号",r.documentInfo.approvalNumber){r=r.copy(documentInfo=r.documentInfo.copy(approvalNumber=it));confirm=false}
+                }
+                TextButton({
+                    r=r.copy(tags=(r.tags.split(" · ")+localDocumentTags(r.notes)).filter{it.isNotBlank()}.distinct().joinToString(" · "))
+                    confirm=false
+                }){Text("本地提取主题标签")}
+                if(warning.isNotBlank())Label(warning,13,Peach)
             }
             "用药"->{
                 Choices(medGroups,r.group){r=r.copy(group=it)}
@@ -377,7 +419,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 onCollect=collect
             )
         }
-        Field(when(kind){"用药"->"用量、频次、时间与途径（仅模拟）";"资料"->"原文 / 摘录";"透析"->"时长、体重、超滤量与血压";"症状"->"发作时间、表现与经过";else->"备注"},r.notes,true){r=r.copy(notes=it)}
+        Field(when(kind){"用药"->"用量、频次、时间与途径（仅模拟）";"资料"->"原文 / 摘录";"透析"->"时长、体重、超滤量与血压";"症状"->"发作时间、表现与经过";else->"备注"},r.notes,true){r=r.copy(notes=it);confirm=false}
         if(lab||doc||kind=="用药"){
             Row(Modifier.fillMaxWidth().clickable{confirm=!confirm},verticalAlignment=Alignment.CenterVertically){
                 Checkbox(confirm,{confirm=it})
@@ -430,7 +472,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         else try{
             if(lab){
                 val idCheck=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
-                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确，请核对档案"}
+                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS&&!(idCheck==IdentityCheck.EXTERNAL_ID_UNLINKED&&allPatients.count{it.name.trim().equals(r.labMetadata.reportedName.trim(),true)}>1)){"报告身份冲突或不明确，请核对档案"}
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }
             val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
