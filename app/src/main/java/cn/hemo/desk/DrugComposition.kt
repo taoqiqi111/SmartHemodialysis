@@ -4,11 +4,11 @@ import kotlinx.serialization.Serializable
 import java.text.Normalizer
 import java.util.Locale
 
-@Serializable data class ActiveIngredient(val english:String,val chinese:String="",val rxcui:String="")
+@Serializable data class ActiveIngredient(val english:String,val chinese:String="",val rxcui:String="",val strength:String="",val unit:String="",val basis:String="",val verified:Boolean=false)
 @Serializable data class DrugComposition(
     val name:String,val ingredients:List<ActiveIngredient>,val source:String,val version:String="",
     val productId:String="",val manufacturer:String="",val aliases:List<String> = emptyList(),
-    val confirmed:Boolean=false
+    val confirmed:Boolean=false,val approvalNumber:String="",val barcode:String="",val dosageForm:String="",val packageSpec:String=""
 )
 fun mappingKey(raw:String)=Normalizer.normalize(raw.trim(),Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace(Regex("\\s+"),"")
 private const val CN_CATALOG="https://www.ahjinzhai.gov.cn/public/6624680/38492468.html"
@@ -33,9 +33,10 @@ fun normalizedIngredient(raw:String):String {
 fun validIngredient(raw:String):Boolean = raw.length in 1..160&&raw.matches(Regex("[A-Za-z0-9][A-Za-z0-9 .()'\\-]*"))&&raw.any{it.isLetter()}
 fun validComposition(c:DrugComposition):Boolean =
     c.name.isNotBlank()&&c.name.length<=200&&c.source.startsWith("https://")&&c.source.length<=1500&&
-    c.ingredients.size in 1..20&&c.ingredients.all{validIngredient(it.english)&&it.chinese.length<=160&&(it.rxcui.isBlank()||it.rxcui.matches(Regex("[0-9]+")))}&&
+    c.ingredients.size in 1..20&&c.ingredients.all{validIngredient(it.english)&&it.chinese.length<=160&&(it.rxcui.isBlank()||it.rxcui.matches(Regex("[0-9]+")))&&it.strength.length<=40&&it.unit.length<=24&&it.basis.length<=60&&(it.strength.isBlank()||it.strength.matches(Regex("[0-9]+(\\.[0-9]+)?")))&&(!it.verified||(it.strength.isNotBlank()&&it.unit.isNotBlank()&&it.basis.isNotBlank()))}&&
+    (c.approvalNumber.isBlank()||c.approvalNumber.length<=120)&&(c.barcode.isBlank()||normalizeDrugBarcode(c.barcode)!=null)&&c.dosageForm.length<=60&&c.packageSpec.length<=100&&
     c.ingredients.map{normalizedIngredient(it.english)}.distinct().size==c.ingredients.size
-private fun sameIngredients(a:DrugComposition,b:DrugComposition)=a.ingredients.map{normalizedIngredient(it.english)}.toSet()==b.ingredients.map{normalizedIngredient(it.english)}.toSet()
+private fun sameIngredients(a:DrugComposition,b:DrugComposition)=a.ingredients.map{listOf(normalizedIngredient(it.english),it.strength,it.unit,it.basis,it.verified.toString()).joinToString("|")}.toSet()==b.ingredients.map{listOf(normalizedIngredient(it.english),it.strength,it.unit,it.basis,it.verified.toString()).joinToString("|")}.toSet()
 fun mappingCandidates(name:String,mappings:List<DrugComposition> = emptyList()):List<DrugComposition>{
     val key=mappingKey(name)
     if(key.isBlank())return emptyList()

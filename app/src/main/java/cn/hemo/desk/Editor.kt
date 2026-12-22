@@ -472,6 +472,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     Field("药品通用名及规格",r.documentInfo.product){r=r.copy(documentInfo=r.documentInfo.copy(product=it));confirm=false}
                     Field("生产厂家",r.documentInfo.manufacturer){r=r.copy(documentInfo=r.documentInfo.copy(manufacturer=it));confirm=false}
                     Field("批准文号",r.documentInfo.approvalNumber){r=r.copy(documentInfo=r.documentInfo.copy(approvalNumber=it));confirm=false}
+                    Field("包装条码（GTIN）",r.documentInfo.barcode){r=r.copy(documentInfo=r.documentInfo.copy(barcode=it));confirm=false}
+                    Field("条码格式/来源",r.documentInfo.barcodeFormat){r=r.copy(documentInfo=r.documentInfo.copy(barcodeFormat=it));confirm=false}
                 }
                 TextButton({
                     r=r.copy(tags=(r.tags.split(" · ")+localDocumentTags(r.notes)).filter{it.isNotBlank()}.distinct().joinToString(" · "))

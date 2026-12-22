@@ -13,7 +13,7 @@ fun today() = LocalDate.now().toString()
 }
 @Serializable data class ClinicalMemory(val primaryDisease:String="",val comorbidities:String="",val allergies:String="",val intolerance:String="",val priorTreatment:String="",val hospitalHistory:String="",val residualUrine:String="",val confirmedNotes:String="")
 @Serializable data class StudyRoute(val channel:String="",val model:String="")
-@Serializable data class DocumentInfo(val format:String="",val completeness:String="未核验",val version:String="",val manufacturer:String="",val product:String="",val approvalNumber:String="")
+@Serializable data class DocumentInfo(val format:String="",val completeness:String="未核验",val version:String="",val manufacturer:String="",val product:String="",val approvalNumber:String="",val barcode:String="",val barcodeFormat:String="")
 @Serializable data class DialysisReview(
     val date:String=today(),val access:String="",val signs:String="",
     val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
@@ -21,11 +21,25 @@ fun today() = LocalDate.now().toString()
 )
 @Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
 @Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false,val idIssuer:String="",val reportedSex:String="",val reportedAge:String="")
+@Serializable data class MedicationPlanSnapshot(
+    val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
+    val frequency:String="",val route:String="",val timing:String="",val indication:String="",
+    val phase:String="",val reviewNote:String="",val composition:DrugComposition?=null,
+    val approvalNumber:String="",val barcode:String="",val changeReason:String=""
+)
+@Serializable data class MedicationVersion(
+    val version:Int,val savedAt:String,val title:String,val date:String,val group:String,
+    val notes:String,val source:String,val plan:MedicationPlanSnapshot,val reason:String
+)
 @Serializable data class MedicationPlan(
     val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
     val frequency:String="",val route:String="",val timing:String="",val indication:String="",
-    val phase:String="",val reviewNote:String="",val composition:DrugComposition?=null
-)
+    val phase:String="",val reviewNote:String="",val composition:DrugComposition?=null,
+    val approvalNumber:String="",val barcode:String="",val changeReason:String="",
+    val version:Int=1,val history:List<MedicationVersion> = emptyList()
+){
+    fun snapshot()=MedicationPlanSnapshot(ingredient,product,dose,unit,frequency,route,timing,indication,phase,reviewNote,composition,approvalNumber,barcode,changeReason)
+}
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
@@ -57,8 +71,29 @@ fun today() = LocalDate.now().toString()
             require(r.rows.distinctBy{it.key}.size==r.rows.size){"存在同名项目，请补充标本或检测方法区分"}
             require(records.none{it.id!=r.id && it.owner==r.owner && it.date==r.date && it.group==r.group && it.rows==r.rows}){"相同化验已保存，请核对日期与阶段"}
         }
-        return copy(records=listOf(r)+records.filterNot{it.id==r.id})
+        val previous=records.firstOrNull{it.id==r.id}
+        val saved=if(r.kind=="用药"){
+            require(r.medication.version in 1..100000&&r.medication.history.size<=100){"用药版本历史数量异常"}
+            require(r.medication.barcode.isBlank()||normalizeDrugBarcode(r.medication.barcode)!=null){"包装条码校验失败，请重新扫描或核对"}
+            require(r.medication.approvalNumber.length<=120&&r.medication.changeReason.length<=500){"批准文号或变更原因过长"}
+            if(previous==null)r.copy(medication=r.medication.copy(version=1,history=emptyList()))
+            else{
+                val old=previous.medication
+                val changed=previous.title!=r.title||previous.date!=r.date||previous.group!=r.group||previous.notes!=r.notes||previous.source!=r.source||old.snapshot()!=r.medication.snapshot()
+                if(changed){
+                    val entry=MedicationVersion(old.version,java.time.Instant.now().toString(),previous.title,previous.date,previous.group,previous.notes,previous.source,old.snapshot(),r.medication.changeReason.ifBlank{"用药记录内容更新"})
+                    r.copy(medication=r.medication.copy(version=old.version+1,history=(old.history+entry).takeLast(100)))
+                }else r.copy(medication=r.medication.copy(version=old.version,history=old.history))
+            }
+        }else r
+        validateMedicationHistory(saved)
+        return copy(records=listOf(saved)+records.filterNot{it.id==saved.id})
     }
+}
+internal fun validateMedicationHistory(r:Record){
+    if(r.kind!="用药")return
+    require(r.medication.version in 1..100000&&r.medication.history.size<=100){"用药版本历史无效"}
+    require(r.medication.history.map{it.version}.distinct().size==r.medication.history.size&&r.medication.history.all{it.version in 1 until r.medication.version&&it.title.isNotBlank()&&runCatching{java.time.Instant.parse(it.savedAt)}.isSuccess}){"用药历史版本或时间戳无效"}
 }
 fun labLine(row:ResultRow):String {
     val core=row.key+" "+row.value+" "+row.unit

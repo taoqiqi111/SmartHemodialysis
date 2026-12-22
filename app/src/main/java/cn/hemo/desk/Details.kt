@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
         }
     }
     ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
+    ButtonBar("打印临床管理摘要",Icons.Outlined.Print){printClinicalSummary(ctx,p,all)}
     Choices(kinds+listOf("时间轴"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
@@ -187,6 +188,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         }
         if(r.kind=="用药"){
             Label(medicationSummary(r),16)
+            MedicationHistoryView(r)
         }else if(savedPdf!=null){
             if(r.notes.isNotBlank()){
                 Choices(listOf("PDF","文本摘录"),viewMode){viewMode=it}
