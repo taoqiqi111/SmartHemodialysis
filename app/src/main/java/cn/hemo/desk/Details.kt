@@ -35,6 +35,9 @@ import kotlinx.coroutines.launch
         }
         if(p.firstDate.isNotBlank())Label("首次透析  "+p.firstDate,13,Muted)
         if(p.history.isNotBlank())Label(p.history,13,Muted)
+        val memory=p.clinical
+        val memoryItems=listOf("主要疾病" to memory.primaryDisease,"合并症" to memory.comorbidities,"过敏史" to memory.allergies,"药物不耐受" to memory.intolerance,"既往治疗" to memory.priorTreatment,"住院史" to memory.hospitalHistory,"残余尿" to memory.residualUrine,"已确认备注" to memory.confirmedNotes).filter{it.second.isNotBlank()}
+        if(memoryItems.isNotEmpty())CardArea{Label("长期临床记忆（人工确认）",16,Ink,true);memoryItems.forEach{(k,v)->Label(k+"： "+v,13,Muted)}}
         if(p.reviews.isNotEmpty()){
             var date by remember(p.reviews){mutableStateOf(p.reviews.first().date)}
             Choices(p.reviews.map{it.date},date){date=it}
@@ -72,6 +75,13 @@ import kotlinx.coroutines.launch
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
+    if(tab=="透析"){
+        DialysisTrendCard(list)
+        val sessions=list.filter{it.treatmentSession!=null}
+        Label("结构化治疗记录 "+sessions.size+" 条；以下为最近10次",13,Muted)
+        sessions.take(10).forEach{r->CardArea{Label(r.date,15,Ink,true);SessionMathView(r.treatmentSession!!);TextButton({open(r)}){Text("查看分时记录")}}}
+    }
+    if(tab=="通路")list.groupBy{it.accessEvent?.accessId?: "旧记录"}.forEach{(id,events)->Label("通路 "+id+" · "+events.size+" 次事件",13,Ocean)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
         ButtonBar("智能选药与联合用药审核",Icons.Outlined.Medication){add("智能用药审核")}
@@ -170,6 +180,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
         }
         specialtySummary(r).forEach{(label,value)->Label(label+"："+value,14,Ink)}
+        CareRecordSummary(r,vm.data?.forPerson(r.owner).orEmpty())
         r.rows.forEach{v->
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
