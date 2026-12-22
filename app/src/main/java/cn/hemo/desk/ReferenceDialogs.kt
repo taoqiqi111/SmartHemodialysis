@@ -7,6 +7,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalTextToolbar
@@ -29,6 +31,60 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
+
+class OverlayEntry(
+    val id:Any,
+    val color:()->Color,
+    val onDismiss:()->Unit,
+    val content:@Composable ()->Unit
+)
+
+class FullScreenOverlayState{
+    val entries=mutableStateListOf<OverlayEntry>()
+    fun add(entry:OverlayEntry){
+        if(entries.none{it.id==entry.id}) entries.add(entry)
+    }
+    fun remove(id:Any){
+        entries.removeAll{it.id==id}
+    }
+}
+
+val LocalFullScreenOverlay=staticCompositionLocalOf<FullScreenOverlayState?>{null}
+
+@Composable
+fun FullScreenReaderHost(
+    onDismiss:()->Unit,
+    color:Color=Paper,
+    content:@Composable ()->Unit
+){
+    val host=LocalFullScreenOverlay.current
+    val currentColor by rememberUpdatedState(color)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentContent by rememberUpdatedState(content)
+    if(host!=null){
+        val id=remember{Any()}
+        val entry=remember{
+            OverlayEntry(
+                id=id,
+                color={currentColor},
+                onDismiss={currentOnDismiss()},
+                content={currentContent()}
+            )
+        }
+        DisposableEffect(host,id){
+            host.add(entry)
+            onDispose{host.remove(id)}
+        }
+    }else{
+        Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+            Surface(Modifier.fillMaxSize(),color=color){
+                Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+                    content()
+                }
+            }
+        }
+    }
+}
 
 private class KnowledgeTextToolbar(
     private val view:View,
@@ -158,10 +214,8 @@ fun PaperReaderDialog(
         if(onCollect!=null) KnowledgeTextToolbar(view){openSnippetSaver()} else null
     }
 
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            // Apply the dialog window's safe insets once, before measuring header, body and footer.
-            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -298,7 +352,6 @@ fun PaperReaderDialog(
                         ){Text(if(alreadySaved)"已收藏到知识库" else "收藏全文")}
                     }
                 }
-            }
         }
     }
 
@@ -362,10 +415,8 @@ fun VascularAccessGuideDialog(
     onSelect:(String)->Unit,
     onSearchLit:(String)->Unit
 ){
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            // Apply the dialog window's safe insets once, before measuring header, body and footer.
-            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -401,7 +452,6 @@ fun VascularAccessGuideDialog(
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -445,10 +495,8 @@ fun LiteratureSearchDialog(
     LaunchedEffect(initialQuery){
         if(initialQuery.isNotBlank()) runSearch()
     }
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            // Apply the dialog window's safe insets once, before measuring header, body and footer.
-            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -535,7 +583,6 @@ fun LiteratureSearchDialog(
                         }
                     }
                 }
-            }
         }
     }
     if(activePaper!=null && activeFullText!=null){
@@ -605,10 +652,8 @@ fun DrugReferenceDialog(
         }
     }
 
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            // Apply the dialog window's safe insets once, before measuring header, body and footer.
-            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -730,7 +775,6 @@ fun DrugReferenceDialog(
                         }
                     }
                 }
-            }
         }
     }
     if(activePaper!=null && activeFullText!=null){
@@ -755,10 +799,8 @@ fun LabGuideDialog(
         (category=="全部"||info.category==category)&&
         (query.isBlank()||listOf(info.name,info.category,info.normalRange,info.highCauses,info.lowCauses,info.management).plus(info.aliases).any{it.contains(query.trim(),true)})
     }
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.fillMaxSize(),color=Paper){
-            // Apply the dialog window's safe insets once, before measuring header, body and footer.
-            Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){
+        Column(Modifier.fillMaxSize()){
                 Row(
                     Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
@@ -788,7 +830,6 @@ fun LabGuideDialog(
                         }
                     }
                 }
-            }
         }
     }
 }

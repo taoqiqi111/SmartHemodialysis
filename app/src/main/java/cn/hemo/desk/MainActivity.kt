@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
@@ -70,12 +71,19 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
     var reset by remember{mutableStateOf(false)}
     if(vm.error.isNotEmpty())AlertDialog(onDismissRequest={vm.error=""},text={Text(vm.error)},confirmButton={TextButton({vm.error=""}){Text("关闭")}})
     if(reset)AlertDialog(onDismissRequest={reset=false},title={Text("清空全部演示记录？")},text={Text("本机档案、图片、API 配置与知识库将一并清空，无法撤销。")},confirmButton={TextButton({reset=false;vm.write(Desk(),reset=true){root("首页")}}){Text("清空")}},dismissButton={TextButton({reset=false}){Text("取消")}})
+    val overlayState=remember{FullScreenOverlayState()}
+    CompositionLocalProvider(LocalFullScreenOverlay provides overlayState){
+    Box(Modifier.fillMaxSize()){
     Scaffold(containerColor=Paper,topBar={
-        Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().padding(start=if(stack.size==1)20.dp else 4.dp,end=18.dp).heightIn(min=54.dp),
-            verticalAlignment=Alignment.CenterVertically){
-            if(stack.size>1)IconButton({back()}){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Ink)}
-            else if(s.page=="首页"){Icon(Icons.Outlined.WaterDrop,null,tint=Teal);Spacer(Modifier.width(6.dp))}
-            Label(when(s.page){"首页"->"SmartHemodialysis";"记录详情"->rec?.kind?:"详情";else->s.page},if(s.page=="首页")17 else 19,Ink,true,Modifier.weight(1f))
+        if(stack.size==1 && s.page!="首页"){
+            Spacer(Modifier.fillMaxWidth().background(Paper).statusBarsPadding())
+        }else{
+            Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().padding(start=if(stack.size==1)20.dp else 4.dp,end=18.dp).heightIn(min=54.dp),
+                verticalAlignment=Alignment.CenterVertically){
+                if(stack.size>1)IconButton({back()}){Icon(Icons.Outlined.ChevronLeft,"返回",tint=Ink)}
+                else{Icon(Icons.Outlined.WaterDrop,null,tint=Teal);Spacer(Modifier.width(6.dp))}
+                Label(when(s.page){"首页"->"SmartHemodialysis";"记录详情"->rec?.kind?:"详情";else->s.page},if(s.page=="首页")17 else 19,Ink,true,Modifier.weight(1f))
+            }
         }
     },bottomBar={
         if(stack.size==1)NavigationBar(containerColor=White,tonalElevation=0.dp){
@@ -206,6 +214,18 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                 Label("仅供合成数据体验  ·  不用于诊疗",12,Muted,modifier=Modifier.align(Alignment.CenterHorizontally).padding(vertical=12.dp))
             }
         }
+    }
+    overlayState.entries.forEach{entry->
+        key(entry.id){
+            BackHandler{entry.onDismiss()}
+            Surface(Modifier.fillMaxSize(),color=entry.color()){
+                Column(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()){
+                    entry.content()
+                }
+            }
+        }
+    }
+    }
     }
     if(vm.busy)androidx.compose.ui.window.Dialog(onDismissRequest={}){CircularProgressIndicator()}
 }

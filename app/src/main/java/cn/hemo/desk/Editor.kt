@@ -462,12 +462,6 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             )
         }
         Field(when(kind){"用药"->"用量、频次、时间与途径（仅模拟）";"资料"->"原文 / 摘录";"透析"->"时长、体重、超滤量与血压";"症状"->"发作时间、表现与经过";else->"备注"},r.notes,true){r=r.copy(notes=it);confirm=false}
-        if(lab||doc||kind=="用药"){
-            Row(Modifier.fillMaxWidth().clickable{confirm=!confirm},verticalAlignment=Alignment.CenterVertically){
-                Checkbox(confirm,{confirm=it})
-                Label(if(doc)"已核对摘录，无敏感信息" else "已核对演示档案、日期与内容",14)
-            }
-        }
     }
     if(pendingRecheckOut!=null){
         val (outRec,outPics)=pendingRecheckOut!!
@@ -511,14 +505,13 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     }
     if(showLabGuide) TextbookLabDialog(onDismiss={showLabGuide=false})
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
-        if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
-        else try{
+        try{
             if(lab){
                 val idCheck=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
                 require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS&&!(idCheck==IdentityCheck.EXTERNAL_ID_UNLINKED&&allPatients.count{it.name.trim().equals(r.labMetadata.reportedName.trim(),true)}>1)){"报告身份冲突或不明确，请核对档案"}
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }
-            val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
+            val out=r.copy(labMetadata=r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){

@@ -17,8 +17,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 @Composable fun Details(p:Patient,all:List<Record>,add:(String)->Unit,open:(Record)->Unit){
     var tab by remember{mutableStateOf("化验")}
@@ -154,7 +152,6 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         if(r.kind=="化验"){
             val meta=r.labMetadata
             Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
-            Label(if(meta.verified)"已人工核对（演示）" else "旧记录或未核验来源",12,Muted)
         }
         r.rows.forEach{v->
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
@@ -213,29 +210,27 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         } else Selection(r.source)
     }
     if(fullRich && r.richHtml.isNotBlank()){
-        Dialog(onDismissRequest={fullRich=false},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)){
-            Surface(Modifier.fillMaxSize(),color=White){
-                Column(Modifier.fillMaxSize()){
-                    Row(Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
-                        IconButton({fullRich=false}){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
-                        Label(r.title,15,Ink,true,Modifier.weight(1f),lines=1)
-                    }
-                    HorizontalDivider(color=Edge)
-                    AndroidView(
-                        factory={ctx->
-                            WebView(ctx).apply{
-                                settings.javaScriptEnabled=false
-                                settings.domStorageEnabled=false
-                                settings.loadsImagesAutomatically=true
-                                settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                settings.useWideViewPort=true
-                                settings.loadWithOverviewMode=true
-                                loadDataWithBaseURL("https://mp.weixin.qq.com/",r.richHtml,"text/html","UTF-8",null)
-                            }
-                        },
-                        modifier=Modifier.weight(1f).fillMaxWidth()
-                    )
+        FullScreenReaderHost(onDismiss={fullRich=false},color=White){
+            Column(Modifier.fillMaxSize()){
+                Row(Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                    IconButton({fullRich=false}){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
+                    Label(r.title,15,Ink,true,Modifier.weight(1f),lines=1)
                 }
+                HorizontalDivider(color=Edge)
+                AndroidView(
+                    factory={ctx->
+                        WebView(ctx).apply{
+                            settings.javaScriptEnabled=false
+                            settings.domStorageEnabled=false
+                            settings.loadsImagesAutomatically=true
+                            settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.useWideViewPort=true
+                            settings.loadWithOverviewMode=true
+                            loadDataWithBaseURL("https://mp.weixin.qq.com/",r.richHtml,"text/html","UTF-8",null)
+                        }
+                    },
+                    modifier=Modifier.weight(1f).fillMaxWidth()
+                )
             }
         }
     }
