@@ -114,7 +114,11 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}.onFailure{notify(it.message.orEmpty())}
                     }
                     "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
-                    "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")})
+                    "患者循证工作台"->if(p!=null){
+                        ButtonBar("患者专属 AI 多轮分析",Icons.Outlined.AutoAwesome){push("患者专属AI",p.id)}
+                        ClinicalReview(d,p,::open,{push("接口配置")})
+                    }
+                    "患者专属AI"->if(p!=null)PatientAiPage(d,p,vm,::open,{push("接口配置")})
                     "智能用药审核"->if(p!=null){
                         ButtonBar("公共药品数据中心",Icons.Outlined.Medication){push("公共药品数据库")}
                         MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})

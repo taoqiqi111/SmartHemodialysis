@@ -51,7 +51,7 @@ fun contextSummary(c:PatientContext):String=buildString{
     appendLine("化验（最多最近12份，原单位）：")
     c.labs.take(12).forEach{r->appendLine(r.date+" "+r.group+" "+r.rows.take(80).joinToString("；"){it.key+" "+it.value+" "+it.unit})}
     if(c.labs.isEmpty())appendLine("未录入")
-    appendLine("现用药："+c.meds.joinToString("；"){it.title+" "+it.notes}.ifBlank{"未录入"})
+    appendLine("现用药："+c.meds.joinToString("；"){it.title+" "+medicationSummary(it)+" · 成分 "+resolveIngredients(it).ids.joinToString(" + ")}.ifBlank{"未录入"})
     appendLine("近期症状："+c.symptoms.take(8).joinToString("；"){it.date+" "+it.title+" "+it.notes}.ifBlank{"未录入"})
     appendLine("近期透析："+c.dialysis.take(8).joinToString("；"){it.date+" "+it.notes}.ifBlank{"未录入"})
     appendLine("待复查："+c.rechecks.joinToString("；"){it.date+" "+it.title}.ifBlank{"未录入"})

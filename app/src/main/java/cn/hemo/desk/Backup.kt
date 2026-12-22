@@ -62,6 +62,7 @@ fun validateBackup(payload:BackupPayload):Map<String,ByteArray>{
     require(d.people.size<=10000&&d.records.size<=100000&&d.people.map{it.id}.distinct().size==d.people.size&&d.records.map{it.id}.distinct().size==d.records.size){"档案或记录数量异常"}
     require(d.people.map{it.code.lowercase()}.distinct().size==d.people.size&&d.people.all{it.id.isNotBlank()&&it.name.isNotBlank()&&it.code.isNotBlank()}){"档案标识不合法"}
     require(d.records.all{it.id.isNotBlank()&&it.title.isNotBlank()&&runCatching{java.time.LocalDate.parse(it.date)}.isSuccess&&if(it.kind=="资料")it.owner.isBlank() else d.people.any{p->p.id==it.owner}}){"记录日期或归属不合法"}
+    require(d.clinicalTurns.size<=400000&&d.clinicalTurns.map{it.id}.distinct().size==d.clinicalTurns.size&&d.clinicalTurns.all{t->d.people.any{it.id==t.owner}&&t.prompt.length<=42000&&t.answer.length<=24000}){"AI 问答记录归属或格式异常"}
     val ids=imageIds(d)
     require(ids==payload.images.keys&&ids.all{it!="state"&&it.matches(Regex("[a-zA-Z0-9-]{1,80}"))}){"附件索引异常"}
     return payload.images.mapValues{(_,encoded)->Base64.getDecoder().decode(encoded).also{require(it.isNotEmpty()&&it.size<=30*1024*1024){"附件损坏或过大"}}}
