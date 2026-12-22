@@ -21,10 +21,12 @@ import java.time.temporal.ChronoUnit
 @Composable fun Comparison(records:List<Record>,open:(Record)->Unit){
     if(records.isEmpty()){Empty("尚无化验记录。可拍照识别，也可直接录入。");return}
     val metrics=coreMetricsGrid(records)
+    var guideKey by remember{mutableStateOf<String?>(null)}
+    if(guideKey!=null) LabGuideDialog(initialQuery=guideKey!!,onDismiss={guideKey=null})
     CardArea{
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Label("核心指标概览",16,Ink,true,Modifier.weight(1f))
-            Label("参考血透目标区间",11,Muted)
+            TextButton({guideKey=""},contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Label("指标解读",12,Ocean,true)}
         }
         metrics.chunked(3).forEach{rowItems->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -43,7 +45,7 @@ import java.time.temporal.ChronoUnit
                     }
                     val flag=when(m.status){"high"->"↑ 偏高";"low"->"↓ 偏低";"normal"->"达标";else->"待录"}
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(bg).border(1.dp,accent.copy(alpha=.18f),RoundedCornerShape(13.dp)).padding(horizontal=10.dp,vertical=9.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(bg).border(1.dp,accent.copy(alpha=.18f),RoundedCornerShape(13.dp)).clickable{guideKey=m.display}.padding(horizontal=10.dp,vertical=9.dp),
                         verticalArrangement=Arrangement.spacedBy(2.dp)
                     ){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){

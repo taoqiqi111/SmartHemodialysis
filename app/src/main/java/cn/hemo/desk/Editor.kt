@@ -206,6 +206,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var symptomLitQuery by remember{mutableStateOf<String?>(null)}
     var pendingRecheckOut by remember{mutableStateOf<Pair<Record,Map<String,ByteArray>>?>(null)}
     var pendingRechecks by remember{mutableStateOf<List<RecheckSuggestion>>(emptyList())}
+    var wechatUrl by remember{mutableStateOf("")}
+    var showLabGuide by remember{mutableStateOf(false)}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
@@ -220,6 +222,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 val raw=combinePages(pages.map{it.raw})
                 warning=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
                 if(lab){
+                    extractLabHeaderDate(raw)?.let{dStr->r=r.copy(date=dStr)}
                     input=suggestions(raw)
                     if(input.isBlank())warning+=" 未提取到完整行，请对照图片补录数值和单位。"
                 }else{
@@ -242,6 +245,48 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         }
     }
     val album=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){load(it)}
+    val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri==null) return@rememberLauncherForActivityResult
+        worker=scope.launch{
+            warning=""
+            try{
+                progress="正在解析文件…"
+                val doc=importDocument(ctx,uri)
+                if(doc.pages.isNotEmpty()) pages=doc.pages
+                r=r.copy(
+                    title=r.title.ifBlank{doc.title.take(60)},
+                    tags=listOf(r.tags,doc.format).filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                    notes=if(doc.text.isNotBlank()) doc.text.take(45000) else r.notes
+                )
+                warning=doc.error.ifBlank{"已识别文件格式：${doc.format}"+(if(doc.pages.isNotEmpty())"（${doc.pages.size} 页）" else "")}
+                confirm=false
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){warning="文件读取失败：${e.message?.take(60)?:"格式暂不支持"}"}
+            finally{progress=""}
+        }
+    }
+    fun fetchWechat(){
+        if(wechatUrl.isBlank()){warning="请粘贴微信公众号文章链接";return}
+        worker=scope.launch{
+            warning=""
+            try{
+                progress="正在读取公众号文章…"
+                val art=fetchWeChatArticle(wechatUrl)
+                if(art.images.isNotEmpty()) pages=art.images
+                r=r.copy(
+                    title=art.title.take(80),
+                    group="公众号",
+                    source=wechatUrl.trim(),
+                    tags=listOf("公众号",art.account).filter{it.isNotBlank()}.joinToString(" · "),
+                    notes=art.text.take(45000)
+                )
+                warning="已提取文字${if(art.images.isNotEmpty())"及 ${art.images.size} 张图片" else ""}"
+                confirm=false
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){warning=explain(e)}
+            finally{progress=""}
+        }
+    }
     fun shoot(){
         runCatching{
             val f=File.createTempFile("scan",".jpg",File(ctx.cacheDir,"camera").apply{mkdirs()})
@@ -254,9 +299,18 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     }
     if((lab||doc)&&existing==null){
         if(progress.isEmpty()){
-            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 OutlinedButton({shoot()}){Text("拍照")}
                 OutlinedButton({album.launch(arrayOf("image/*"))}){Text("选择图片")}
+                if(doc) OutlinedButton({filePicker.launch(arrayOf("*/*"))}){Text("上传文件")}
+                if(lab) OutlinedButton({showLabGuide=true}){Text("指标参考解读")}
+            }
+            if(doc){
+                CardArea{
+                    Label("读取微信公众号文章",14,Ocean,true)
+                    Field("粘贴 mp.weixin.qq.com 链接",wechatUrl){wechatUrl=it.trim()}
+                    OutlinedButton({fetchWechat()}){Text("自动提取文字与图片")}
+                }
             }
         }else {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -401,6 +455,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
         )
     }
+    if(showLabGuide) LabGuideDialog(onDismiss={showLabGuide=false})
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         if((lab||doc||kind=="用药")&&!confirm){warning="请先勾选核对项";android.widget.Toast.makeText(ctx,warning,android.widget.Toast.LENGTH_SHORT).show()}
         else try{

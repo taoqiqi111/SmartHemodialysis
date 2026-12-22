@@ -157,11 +157,11 @@ fun PaperReaderDialog(
         if(onCollect!=null) KnowledgeTextToolbar(view){openSnippetSaver()} else null
     }
 
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
             Column(Modifier.fillMaxSize()){
                 Row(
-                    Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),
+                    Modifier.fillMaxWidth().background(White).statusBarsPadding().padding(horizontal=6.dp,vertical=6.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ){
                     IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
@@ -259,7 +259,7 @@ fun PaperReaderDialog(
                 if(onCollect!=null){
                     HorizontalDivider(color=Edge)
                     Row(
-                        Modifier.fillMaxWidth().background(White).padding(horizontal=14.dp,vertical=9.dp),
+                        Modifier.fillMaxWidth().background(White).navigationBarsPadding().padding(horizontal=14.dp,vertical=9.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)
                     ){
                         OutlinedButton(
@@ -358,11 +358,11 @@ fun VascularAccessGuideDialog(
     onSelect:(String)->Unit,
     onSearchLit:(String)->Unit
 ){
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            Column(Modifier.fillMaxSize().navigationBarsPadding()){
                 Row(
-                    Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
+                    Modifier.fillMaxWidth().background(White).statusBarsPadding().padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ){
                     IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
@@ -440,11 +440,11 @@ fun LiteratureSearchDialog(
     LaunchedEffect(initialQuery){
         if(initialQuery.isNotBlank()) runSearch()
     }
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            Column(Modifier.fillMaxSize().navigationBarsPadding()){
                 Row(
-                    Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
+                    Modifier.fillMaxWidth().background(White).statusBarsPadding().padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ){
                     IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
@@ -599,11 +599,11 @@ fun DrugReferenceDialog(
         }
     }
 
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-            Column(Modifier.fillMaxSize()){
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            Column(Modifier.fillMaxSize().navigationBarsPadding()){
                 Row(
-                    Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
+                    Modifier.fillMaxWidth().background(White).statusBarsPadding().padding(horizontal=8.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically
                 ){
                     IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
@@ -733,5 +733,54 @@ fun DrugReferenceDialog(
             onDismiss={activePaper=null;activeFullText=null},
             onCollect=onCollect
         )
+    }
+}
+
+@Composable
+fun LabGuideDialog(
+    initialQuery:String="",
+    onDismiss:()->Unit
+){
+    var query by remember(initialQuery){mutableStateOf(initialQuery)}
+    var category by remember{mutableStateOf("全部")}
+    val cats=listOf("全部","血常规","电解质","钙磷代谢","营养炎症","铁代谢","充分性","肾功能","肝功能")
+    val filtered=labReferenceList.filter{info->
+        (category=="全部"||info.category==category)&&
+        (query.isBlank()||listOf(info.name,info.category,info.normalRange,info.highCauses,info.lowCauses,info.management).plus(info.aliases).any{it.contains(query.trim(),true)})
+    }
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+        Surface(Modifier.fillMaxSize(),color=Paper){
+            Column(Modifier.fillMaxSize().navigationBarsPadding()){
+                Row(
+                    Modifier.fillMaxWidth().background(White).statusBarsPadding().padding(horizontal=8.dp,vertical=8.dp),
+                    verticalAlignment=Alignment.CenterVertically
+                ){
+                    IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
+                    Label("化验指标参考与异常解读",17,Ink,true,Modifier.weight(1f),lines=1)
+                }
+                HorizontalDivider(color=Edge)
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement=Arrangement.spacedBy(12.dp)
+                ){
+                    Field("搜索指标名（如 血小板 / 血钾 / Hb）",query){query=it}
+                    Choices(cats,category){category=it}
+                    if(filtered.isEmpty()) Empty("未找到匹配的指标说明。")
+                    filtered.forEach{info->
+                        CardArea{
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                                Pill(info.category,Ocean)
+                                if(info.aliases.isNotEmpty()) Label(info.aliases.take(3).joinToString(" / "),12,Muted)
+                            }
+                            Label(info.name,16,Ink,true)
+                            Label("参考值："+info.normalRange,13,Teal,true)
+                            Label("偏高常见原因："+info.highCauses,13,Peach)
+                            Label("偏低常见原因："+info.lowCauses,13,Ocean)
+                            Label("排查与处理："+info.management,13,Ink)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

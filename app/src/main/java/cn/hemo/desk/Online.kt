@@ -257,8 +257,14 @@ fun parseFullTextXml(xml:String):PaperFullText{
     }
     parser.parse(InputSource(StringReader(xml)),handler)
     flushSection()
-    if(sections.isEmpty())throw OnlineError("未解析出开放全文正文，请尝试打开网页或 PDF 原文")
-    return PaperFullText(articleTitle,sections)
+    val deduped=mutableListOf<PaperSection>()
+    val seenSec=mutableSetOf<String>()
+    for(sec in sections){
+        val sig=sec.heading.trim().lowercase()+"||"+sec.paragraphs.joinToString("\n").trim()
+        if(seenSec.add(sig)) deduped+=sec
+    }
+    if(deduped.isEmpty())throw OnlineError("未解析出开放全文正文，请尝试打开网页或 PDF 原文")
+    return PaperFullText(articleTitle,deduped)
 }
 suspend fun papers(query:String,openAccessOnly:Boolean=true):List<PaperEntry>{
     val q=query.trim()
@@ -466,6 +472,121 @@ suspend fun translateFullText(
         translatedSections+=PaperSection(headingZh,parasZh)
     }
     return PaperFullText(titleZh,translatedSections)
+}
+
+data class WeChatArticle(
+    val title:String,
+    val account:String,
+    val text:String,
+    val imageUrls:List<String>,
+    val images:List<Page> = emptyList()
+)
+
+private fun unescapeHtmlEntities(s:String):String=s
+    .replace("&nbsp;"," ")
+    .replace("&lt;","<")
+    .replace("&gt;",">")
+    .replace("&quot;","\"")
+    .replace("&#39;","'")
+    .replace("&amp;","&")
+
+fun parseWeChatHtml(html:String):WeChatArticle{
+    if(html.contains("wappoc_appmsgcaptcha")||html.contains("secitptpage/verify")||html.contains("环境异常，请完成验证")){
+        throw OnlineError("微信页面触发访问验证，请改用「长截图识别」或「分享文字」导入")
+    }
+    fun metaContent(prop:String)=Regex("""<meta[^>]+(?:property|name)=["']$prop["'][^>]+content=["']([^"']+)["']""",RegexOption.IGNORE_CASE)
+        .find(html)?.groupValues?.get(1)?.let(::unescapeHtmlEntities)?.trim().orEmpty()
+    val title=Regex("""id=["']activity-name["'][^>]*>(.*?)</h""",setOf(RegexOption.DOT_MATCHES_ALL,RegexOption.IGNORE_CASE))
+        .find(html)?.groupValues?.get(1)?.let{cleanMarkup(unescapeHtmlEntities(it))}.orEmpty()
+        .ifBlank{metaContent("og:title")}
+        .ifBlank{Regex("""var\s+msg_title\s*=\s*['"]([^'"]+)['"]""").find(html)?.groupValues?.get(1).orEmpty()}
+    val account=Regex("""id=["']js_name["'][^>]*>(.*?)</a""",setOf(RegexOption.DOT_MATCHES_ALL,RegexOption.IGNORE_CASE))
+        .find(html)?.groupValues?.get(1)?.let{cleanMarkup(unescapeHtmlEntities(it))}.orEmpty()
+        .ifBlank{metaContent("og:author")}
+        .ifBlank{Regex("""var\s+nickname\s*=\s*htmlDecode\(["']([^"']+)["']\)""").find(html)?.groupValues?.get(1).orEmpty()}
+    val startIdx=html.indexOf("id=\"js_content\"").takeIf{it>=0}?:html.indexOf("id='js_content'")
+    val rawContent=if(startIdx>=0){
+        val after=html.substring(startIdx)
+        val bodyStart=after.indexOf('>').let{if(it>=0) after.substring(it+1) else after}
+        val endMarkers=listOf("id=\"js_pc_qr_code\"","id=\"js_tags\"","id=\"content_bottom_area\"","<script")
+        val endIdx=endMarkers.map{bodyStart.indexOf(it)}.filter{it>0}.minOrNull()?:minOf(bodyStart.length,120000)
+        bodyStart.substring(0,endIdx)
+    }else html
+    val imgUrls=Regex("""(?:data-src|src)=["'](https?://mmbiz\.qpic\.cn/[^"']+|//mmbiz\.qpic\.cn/[^"']+)["']""",RegexOption.IGNORE_CASE)
+        .findAll(rawContent)
+        .map{m->val u=m.groupValues[1];if(u.startsWith("//"))"https:$u" else u}
+        .map{unescapeHtmlEntities(it)}
+        .distinct()
+        .take(6)
+        .toList()
+    val text=rawContent
+        .replace(Regex("(?is)<script[^>]*>.*?</script>")," ")
+        .replace(Regex("(?is)<style[^>]*>.*?</style>")," ")
+        .replace(Regex("(?i)<(?:br|/p|/div|/section|/h[1-6]|/li)[^>]*>"),"\n")
+        .replace(Regex("<[^>]+>")," ")
+        .let(::unescapeHtmlEntities)
+        .lines().map{it.replace(Regex("\\s+")," ").trim()}.filter{it.length>1}.joinToString("\n")
+    if(text.isBlank() && imgUrls.isEmpty()) throw OnlineError("未从该链接提取到正文，可能需登录或已删稿，请改用截图识别")
+    return WeChatArticle(title.ifBlank{"微信公众号文章"},account,text,imgUrls)
+}
+
+suspend fun fetchWeChatArticle(rawUrl:String):WeChatArticle=withContext(Dispatchers.IO){
+    val url=endpoint(rawUrl)
+    val host=URI(url).host?.lowercase().orEmpty()
+    if(!host.endsWith("mp.weixin.qq.com")) throw OnlineError("请输入微信公众号文章链接（mp.weixin.qq.com）")
+    val c=URI(url).toURL().openConnection() as HttpURLConnection
+    val html=try{
+        c.connectTimeout=15000
+        c.readTimeout=30000
+        c.instanceFollowRedirects=true
+        c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
+        c.setRequestProperty("Accept","text/html,application/xhtml+xml")
+        c.setRequestProperty("Accept-Language","zh-CN,zh;q=0.9")
+        val status=c.responseCode
+        if(status !in 200..299) throw OnlineError("公众号页面返回 HTTP $status")
+        val bytes=ByteArrayOutputStream()
+        c.inputStream.use{input->
+            val buf=ByteArray(8192)
+            while(true){
+                ensureActive()
+                val n=input.read(buf)
+                if(n<0) break
+                if(bytes.size()+n>3_000_000) break
+                bytes.write(buf,0,n)
+            }
+        }
+        bytes.toString("UTF-8")
+    }finally{c.disconnect()}
+    val article=parseWeChatHtml(html)
+    val pages=mutableListOf<Page>()
+    for(imgUrl in article.imageUrls){
+        ensureActive()
+        runCatching{
+            val ic=URI(imgUrl).toURL().openConnection() as HttpURLConnection
+            try{
+                ic.connectTimeout=10000
+                ic.readTimeout=15000
+                ic.setRequestProperty("Referer","https://mp.weixin.qq.com/")
+                ic.setRequestProperty("User-Agent","Mozilla/5.0")
+                if(ic.responseCode in 200..299){
+                    val out=ByteArrayOutputStream()
+                    ic.inputStream.use{inp->
+                        val buf=ByteArray(8192)
+                        while(true){
+                            ensureActive()
+                            val n=inp.read(buf)
+                            if(n<0) break
+                            if(out.size()+n>4_000_000) error("img too large")
+                            out.write(buf,0,n)
+                        }
+                    }
+                    val b=out.toByteArray()
+                    if(b.size>1024) pages+=Page(bytes=b,raw="")
+                }
+            }finally{ic.disconnect()}
+        }
+    }
+    article.copy(images=pages)
 }
 fun Channel.headers():Map<String,String>{
     if(key.isBlank()||key.any{it.code !in 33..126})throw OnlineError("请填写有效的 API Key")
