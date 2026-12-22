@@ -13,7 +13,7 @@ android {
         minSdk = 37
         targetSdk = 37
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 127
-        versionName = "0.2.7-online-preview"
+        versionName = "0.3.0-dev"
     }
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
