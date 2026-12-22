@@ -222,7 +222,7 @@ fun example():Desk{
     records+=listOf("102","109","106").mapIndexed{i,v->
         Record(owner=p.id,kind="化验",title="月度化验（合成示例）",group="透析前",date=now.minusMonths((2-i).toLong()).toString(),
             notes="合成数据，非真实化验报告",
-            rows=parseLabs("Hb "+v+" g/L\\n血钾 "+listOf("4.4","4.6","4.5")[i]+" mmol/L\\n白蛋白 "+(34+i)+" g/L"))
+            rows=parseLabs("Hb "+v+" g/L\n血钾 "+listOf("4.4","4.6","4.5")[i]+" mmol/L\n白蛋白 "+(34+i)+" g/L"))
     }
     return Desk(listOf(p,b),records)
 }
