@@ -51,6 +51,8 @@ import kotlinx.coroutines.launch
             if(r.modelRaw.isNotBlank())Label("原表型号："+r.modelRaw,13,Muted)
         }
     }
+    FollowupProfileCard(p)
+    FollowupHistoryTable(p.reviews)
     if(alerts.isNotEmpty()){
         CardArea{
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

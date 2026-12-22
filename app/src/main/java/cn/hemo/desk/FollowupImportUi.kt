@@ -29,6 +29,7 @@ import kotlinx.coroutines.*
     var header by remember{mutableStateOf(FollowupHeader())}
     var rawHeader by remember{mutableStateOf("")}
     var confirmed by remember{mutableStateOf(false)}
+    var firstAsProfile by remember(patient.id){mutableStateOf(patient.profileReviewDate.isBlank())}
     var status by remember{mutableStateOf("")}
     var job by remember{mutableStateOf<Job?>(null)}
     fun changed(){confirmed=false}
@@ -36,7 +37,7 @@ import kotlinx.coroutines.*
     Dialog(onDismissRequest={if(job==null)onDismiss()},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         Surface(Modifier.fillMaxSize(),color=Paper){
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                Label("随访表 · 前8行批量识别",20,Ink,true)
+                Label("个人信息＋随访表 · 一次导入",20,Ink,true)
                 Banner("仅本机识别。按左上、右上、右下、左下点击数据区四角：日期行顶部至超滤量行底部，不含左侧项目名称及右侧充分性标准。列数按实际日期填写。手写识别结果须逐格核对。")
                 bitmap?.let{b->
                     Box(Modifier.fillMaxWidth().aspectRatio(b.width.toFloat()/b.height)
@@ -83,9 +84,16 @@ import kotlinx.coroutines.*
                         if(patient.name.isNotBlank())Label("当前档案："+patient.name+" · "+patient.code,13,Muted)
                         if(rawHeader.isNotBlank())Selection(rawHeader)
                     }
+                    CardArea{
+                        Label("导入到患者个人档案",16,Ink,true)
+                        Row{Checkbox(firstAsProfile,{firstAsProfile=it;changed()});Label("将第一列透析资料关联到个人档案",14)}
+                        Label("表头基本信息及选中日期随访记录同时导入。第一列作为有日期的个人档案基线，不替代最新随访。",13,Muted)
+                        if(patient.profileReviewDate.isNotBlank())Label("现有档案基线："+patient.profileReviewDate+"；勾选才更换",13,Muted)
+                        if(firstAsProfile&&!columns.first().include)Label("请勾选第一列以同时保留该日随访。",13,Peach)
+                    }
                     columns.forEachIndexed{i,c->
                         CardArea{
-                            Row{Checkbox(c.include,{v->columns=columns.mapIndexed{j,old->if(i==j)old.copy(include=v) else old};changed()});Label("第 "+(i+1)+" 次随访",16,Ink,true)}
+                            Row{Checkbox(c.include,{v->columns=columns.mapIndexed{j,old->if(i==j)old.copy(include=v) else old};changed()});Label(if(i==0)"第一列 · 个人资料与随访" else "第 "+(i+1)+" 列随访",16,Ink,true)}
                             if(c.include){
                                 c.cells.forEachIndexed{j,v->
                                     Field(followupLabels[j],v){value->columns=columns.mapIndexed{k,old->if(k==i)old.edit(j,value)else old};changed()}
@@ -97,7 +105,7 @@ import kotlinx.coroutines.*
                         }
                     }
                     Row{Checkbox(confirmed,{confirmed=it});Label("已逐格对照原图，确认患者归属和选中随访记录",14)}
-                    Button(onClick={runCatching{mergeFollowupDraft(patient,header,columns)}.onSuccess(onApply).onFailure{status=it.message.orEmpty()}},enabled=confirmed&&job==null,modifier=Modifier.fillMaxWidth()){Text("导入选中记录至档案草稿")}
+                    Button(onClick={runCatching{mergeFollowupDraft(patient,header,columns,firstAsProfile)}.onSuccess(onApply).onFailure{status=it.message.orEmpty()}},enabled=confirmed&&job==null,modifier=Modifier.fillMaxWidth()){Text("导入个人信息及选中随访")}
                 }
                 OutlinedButton(onDismiss,enabled=job==null,modifier=Modifier.fillMaxWidth()){Text("返回，不保存")}
             }

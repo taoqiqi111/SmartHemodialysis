@@ -7,8 +7,9 @@ import java.util.UUID
 fun uid() = UUID.randomUUID().toString()
 fun today() = LocalDate.now().toString()
 @Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false,
-    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory()){
+    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory(),val profileReviewDate:String=""){
     fun withReview(row:DialysisReview)=copy(reviews=(reviews.filterNot{it.date==row.date}+row).sortedByDescending{it.date})
+    fun profileReview():DialysisReview?=reviews.firstOrNull{it.date==profileReviewDate}
     fun summary()=listOf(code,sex,age.takeIf{it.isNotBlank()}?.plus(" 岁").orEmpty(),schedule).filter{it.isNotBlank()}.joinToString("  ")
 }
 @Serializable data class ClinicalMemory(val primaryDisease:String="",val comorbidities:String="",val allergies:String="",val intolerance:String="",val priorTreatment:String="",val hospitalHistory:String="",val residualUrine:String="",val confirmedNotes:String="")
@@ -38,6 +39,7 @@ fun today() = LocalDate.now().toString()
         require(p.age.isBlank() || (p.age.all{it in '0'..'9'} && (p.age.toIntOrNull() ?: -1) in 0..150)){"年龄请填写 0 至 150 的整数"}
         require(p.reviews.all{it.dryKg.isBlank() || (it.dryKg.matches(Regex("[0-9]+([.][0-9]+)?")) && it.dryKg.toDoubleOrNull()?.let{v->v.isFinite() && v>0}==true)}){"干体重请填写大于 0 的数字，单位 kg"}
         require(p.reviews.all{it.ultrafiltrationMl.isBlank()||it.ultrafiltrationMl.matches(Regex("[0-9]+([.][0-9]+)?"))&&it.ultrafiltrationMl.toDoubleOrNull()?.let{v->v.isFinite()&&v>=0}==true}){"超滤量请填写非负数字，单位mL"}
+        require(p.profileReviewDate.isBlank()||p.reviews.any{it.date==p.profileReviewDate}){"个人档案关联的随访日期不存在"}
         require(p.firstDate.isBlank() || p.reviews.all{it.date>=p.firstDate}){"记录日期不能早于首次透析时间"}
         require(people.none {it.id!=p.id && it.code.equals(p.code,true)}){"编号已存在，请核对档案"}
         return copy(people=people.filterNot{it.id==p.id}+p)

@@ -56,13 +56,18 @@ fun checkedFollowup(column:FollowupColumn):DialysisReview{
     return DialysisReview(date=date,access=c[1],signs=c[2],hd=freq?.get(0).orEmpty(),hdf=freq?.get(1).orEmpty(),hp=freq?.get(2).orEmpty(),
         anticoagulant=c[5],dryKg=dry,ultrafiltrationMl=uf,frequencyRaw=c[3],modelRaw=c[4])
 }
-fun mergeFollowupDraft(patient:Patient,header:FollowupHeader,columns:List<FollowupColumn>):Patient{
+fun mergeFollowupDraft(patient:Patient,header:FollowupHeader,columns:List<FollowupColumn>,useFirstAsProfile:Boolean=patient.profileReviewDate.isBlank()):Patient{
     require(header.name.isNotBlank()){"请核对姓名"}
     require(patient.name.isBlank()||patient.name.trim()==header.name.trim()){"识别姓名与当前档案不符，请返回核对患者"}
     require(header.sex.isBlank()||header.sex in setOf("男","女")){"请核对性别"}
     require(header.age.isBlank()||header.age.matches(Regex("\\d{1,3}"))&&header.age.toInt() in 0..150){"请核对年龄"}
     require(header.firstDate.isBlank()||followupDate(header.firstDate)!=null){"首次透析日期无效"}
     val first=header.firstDate.takeIf{it.isNotBlank()}?.let(::followupDate)?:patient.firstDate
+    val profileDate=if(useFirstAsProfile){
+        val firstColumn=columns.firstOrNull()?:error("缺少第一列资料")
+        require(firstColumn.include){"要导入第一列个人资料，请同时勾选第一列随访记录"}
+        checkedFollowup(firstColumn).date
+    }else patient.profileReviewDate
     val incoming=columns.filter{it.include}.map(::checkedFollowup)
     require(incoming.isNotEmpty()){"至少选择一列"}
     require(incoming.map{it.date}.distinct().size==incoming.size){"随访日期重复，请核对"}
@@ -71,5 +76,5 @@ fun mergeFollowupDraft(patient:Patient,header:FollowupHeader,columns:List<Follow
     require(patient.sex.isBlank()||header.sex.isBlank()||patient.sex==header.sex){"性别与档案冲突"}
     require(patient.firstDate.isBlank()||first==patient.firstDate){"首次透析日期与档案冲突"}
     return patient.copy(name=header.name.trim(),sex=header.sex.ifBlank{patient.sex},age=patient.age.ifBlank{header.age},firstDate=first,
-        reviews=(patient.reviews+incoming).sortedByDescending{it.date})
+        reviews=(patient.reviews+incoming).sortedByDescending{it.date},profileReviewDate=profileDate)
 }

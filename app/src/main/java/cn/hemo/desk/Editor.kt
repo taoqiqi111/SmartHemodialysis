@@ -26,7 +26,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var draft by remember(p?.id){mutableStateOf(p?:Patient(code="HD-"+uid().take(8).uppercase(),name=""))}
-    var row by remember(p?.id){mutableStateOf(p?.reviews?.firstOrNull()?:DialysisReview())}
+    var row by remember(p?.id){mutableStateOf(p?.profileReview()?:p?.reviews?.firstOrNull()?:DialysisReview())}
     var pages by remember(p?.id){mutableStateOf(emptyList<Page>())}
     var progress by remember(p?.id){mutableStateOf("")}
     var notice by remember(p?.id){mutableStateOf("")}
@@ -114,7 +114,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         }
     }
     followupPage?.let{pg->FollowupImportDialog(pg,draft,{followupPage=null}){updated->
-        draft=updated;row=updated.reviews.first();followupPage=null;notice="已导入选中随访记录至草稿，请核对后保存档案"
+        draft=updated;row=updated.profileReview()?:updated.reviews.first();followupPage=null;notice="基本信息和选中随访已导入草稿；第一列个人资料关联日期："+updated.profileReviewDate.ifBlank{"未设置"}+"，请核对后保存"
     }}
     CardArea{
         Label("基本信息",18,bold=true)
@@ -140,7 +140,13 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         Field("已确认临床事实（注明来源日期）",c.confirmedNotes,true){draft=draft.copy(clinical=c.copy(confirmedNotes=it))}
     }
     CardArea{
-        Label("透析记录",18,bold=true)
+        Label("个人透析资料 / 随访记录编辑",18,bold=true)
+        if(draft.profileReviewDate.isNotBlank())Label("个人档案基线日期："+draft.profileReviewDate+"（不是当前处方）",13,Muted)
+        if(draft.reviews.isNotEmpty())Choices(draft.reviews.map{it.date},row.date){date->
+            val target=draft.reviews.firstOrNull{it.date==date}
+            if(target!=null){draft=draft.withReview(row);row=target}
+        }
+        if(draft.reviews.any{it.date==row.date}&&row.date!=draft.profileReviewDate)TextButton({draft=draft.withReview(row).copy(profileReviewDate=row.date)}){Text("将本日资料设为个人档案基线")}
         DateField("日期",row.date){date->
             row=draft.reviews.find{it.date==date}?:row.copy(date=date)
         }
@@ -195,6 +201,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         Field("原表透析频率（未拆分原文）",row.frequencyRaw){row=row.copy(frequencyRaw=it)}
         Field("原表透析器型号（待核对分类）",row.modelRaw){row=row.copy(modelRaw=it)}
     }
+    if(draft.reviews.isNotEmpty())FollowupHistoryTable(draft.withReview(row).reviews)
     ButtonBar("保存档案",Icons.Outlined.Check){save(draft.copy(name=draft.name.trim()).withReview(row))}
     if(p!=null)OutlinedButton({save(p.copy(archived=!p.archived))}){Text(if(p.archived)"恢复档案" else "归档，保留历史记录")}
 }
