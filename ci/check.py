@@ -34,7 +34,7 @@ def find(label, click=False):
                 print('OK',label)
                 return
         if attempt in (3, 6):
-            shell('input','swipe','540','1600','540','700','300')
+            shell('input','swipe','360','1320','360','620','300')
     screenshot('failure')
     print([a.get('text') for a in root.iter('node') if a.get('text')])
     raise RuntimeError('Missing '+label)

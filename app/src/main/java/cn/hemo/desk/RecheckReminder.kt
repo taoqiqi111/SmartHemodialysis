@@ -11,7 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import java.util.Calendar
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 object RecheckReminderScheduler{
     private const val channel="recheck-reminder"
@@ -21,27 +23,27 @@ object RecheckReminderScheduler{
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     fun update(context:Context,desk:Desk){
-        val hasPending=desk.records.any{it.kind=="复查"&&!it.done}
+        val firstDueDate=firstActiveRecheckDate(desk)?.toString()
         context.getSharedPreferences("recheck-reminder-state",Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled",desk.remindersEnabled).putBoolean("pending",hasPending).apply()
-        if(!desk.remindersEnabled||!hasPending){cancel(context);return}
-        schedule(context)
+            .putBoolean("enabled",desk.remindersEnabled).putString("firstDueDate",firstDueDate).apply()
+        if(!desk.remindersEnabled||firstDueDate==null){cancel(context);return}
+        schedule(context,firstDueDate)
     }
     fun restoreAfterBoot(context:Context){
         val p=context.getSharedPreferences("recheck-reminder-state",Context.MODE_PRIVATE)
-        if(p.getBoolean("enabled",false)&&p.getBoolean("pending",false))schedule(context)
+        val firstDueDate=p.getString("firstDueDate",null)
+        if(p.getBoolean("enabled",false)&&firstDueDate!=null)schedule(context,firstDueDate)
     }
     private fun cancel(context:Context){
         val alarm=context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarm.cancel(pending(context))
     }
-    private fun schedule(context:Context){
+    private fun schedule(context:Context,firstDueDate:String){
+        val due=runCatching{LocalDate.parse(firstDueDate)}.getOrNull()?:run{cancel(context);return}
+        val next=nextRecheckReminder(LocalDateTime.now(),due)
+        val trigger=next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val alarm=context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val next=Calendar.getInstance().apply{
-            set(Calendar.HOUR_OF_DAY,8);set(Calendar.MINUTE,30);set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
-            if(timeInMillis<=System.currentTimeMillis())add(Calendar.DAY_OF_YEAR,1)
-        }
-        alarm.setInexactRepeating(AlarmManager.RTC_WAKEUP,next.timeInMillis,AlarmManager.INTERVAL_DAY,pending(context))
+        alarm.setInexactRepeating(AlarmManager.RTC_WAKEUP,trigger,AlarmManager.INTERVAL_DAY,pending(context))
     }
     fun show(context:Context){
         if(context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
