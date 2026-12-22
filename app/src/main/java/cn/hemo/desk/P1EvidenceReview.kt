@@ -180,3 +180,40 @@ fun p1TemporalContext(records:List<Record>,symptom:Record):P1TemporalContext{
         own.filter{it.kind=="用药"&&distance(it)<=14}.sortedBy{distance(it)}.take(12),
         own.filter{it.kind=="复查"&&!it.done}.sortedBy{it.date}.take(12))
 }
+
+const val P1_SUMMARY_GROUP="AI学习摘要（非原始证据）"
+data class P1EvidenceAssessment(val type:String="未分类",val certainty:String="未评定",val reviewer:String="",val rationale:String="")
+val p1EvidenceTypes=listOf("未分类","指南","系统综述/Meta分析","随机对照试验","观察性研究","病例报告","药品说明书","其他")
+val p1Certainties=listOf("未评定","高","中","低","极低")
+fun p1BuildArchive(query:String,sources:List<P1Source>,answer:P1Answer,assessments:Map<String,P1EvidenceAssessment>,on:String=today()):Record{
+    require(query.isNotBlank()&&query.length<=500&&sources.size in 1..12&&sources.map{it.id}.distinct().size==sources.size)
+    require(runCatching{LocalDate.parse(on)}.isSuccess)
+    val ids=sources.associateBy{it.id}
+    require(answer.claims.size<=12&&answer.claims.all{claim->claim.citations.isNotEmpty()&&claim.citations.all{cite->cite.quote.length in 10..240&&ids[cite.sourceId]?.text?.contains(cite.quote)==true}})
+    require(assessments.keys.all{it in ids})
+    assessments.values.forEach{a->
+        require(a.type in p1EvidenceTypes&&a.certainty in p1Certainties)
+        require(a.reviewer.length<=80&&a.rationale.length<=500)
+        require(a.certainty=="未评定"||(a.reviewer.isNotBlank()&&a.rationale.isNotBlank())){"人工评级须填写审核人及理由"}
+    }
+    return Record(owner="",kind="资料",title="循证学习记录 · "+query.take(120),date=on,group=P1_SUMMARY_GROUP,
+        source="本机学习记录；非原始医学证据",tags="AI学习摘要 不纳入证据检索",
+        documentInfo=DocumentInfo(format="循证学习快照",completeness="AI摘要未临床审核"),
+        notes=buildString{
+            appendLine("仅作学习记录。引用存在不等同于概括正确，人工评级不代表正式指南推荐。")
+            appendLine("公开问题："+query)
+            answer.claims.forEach{claim->
+                appendLine(claim.statement)
+                claim.citations.forEach{cite->appendLine("["+cite.sourceId+"] "+cite.quote)}
+            }
+            answer.limitations.forEach{appendLine("局限："+it)}
+            sources.forEach{s->
+                val a=assessments[s.id]?:P1EvidenceAssessment()
+                appendLine("==== "+s.id+" "+s.title+" ====")
+                appendLine("来源："+s.source+" · 日期 "+s.date+" · 版本 "+s.version.ifBlank{"未记录"})
+                appendLine("原文 SHA-256："+p1EvidenceFingerprint(s))
+                appendLine("人工分类："+a.type+" · 人工证据确定性："+a.certainty+" · 审核人："+a.reviewer+" · 理由："+a.rationale)
+                appendLine(s.text)
+            }
+        })
+}

@@ -23,7 +23,7 @@ fun findEvidence(records:List<Record>,query:String,limit:Int=12):List<EvidencePa
     }.filter{it.length>=2}.toMutableSet()
     termsByTopic.filter{g->g.any{q.contains(fold(it))}}.flatten().forEach{terms.add(fold(it))}
     val selected=terms.take(100)
-    return records.asSequence().filter{it.kind=="资料"&&it.owner.isBlank()&&it.notes.isNotBlank()&&!it.done}.flatMap{r->
+    return records.asSequence().filter{it.kind=="资料"&&it.owner.isBlank()&&it.group!=P1_SUMMARY_GROUP&&it.notes.isNotBlank()&&!it.done}.flatMap{r->
         (0 until r.notes.length step 420).asSequence().take(500).mapNotNull{start->
             val end=minOf(start+560,r.notes.length)
             val passage=r.notes.substring(start,end)

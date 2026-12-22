@@ -10,7 +10,7 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable fun P1RagPanel(d:Desk,open:(Record)->Unit,setup:()->Unit){
+@Composable fun P1RagPanel(d:Desk,open:(Record)->Unit,setup:()->Unit,archive:((Record)->Unit)?=null){
     var query by remember{mutableStateOf("")}
     var snapshot by remember{mutableStateOf("")}
     var sources by remember{mutableStateOf(emptyList<P1Source>())}
@@ -21,13 +21,15 @@ import kotlinx.coroutines.launch
     var embedding by remember{mutableStateOf("BAAI/bge-m3")}
     var rerank by remember{mutableStateOf("BAAI/bge-reranker-v2-m3")}
     var ranking by remember{mutableStateOf(emptyList<P1RankedSource>())}
+    var answerSources by remember{mutableStateOf(emptyList<P1Source>())}
+    var assessments by remember{mutableStateOf(emptyMap<String,P1EvidenceAssessment>())}
     var status by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val ctx=LocalContext.current
     val cfg=d.connections[d.activeChannel]
     val chosen=sources.filter{it.id in selected}
-    fun reset(){sources=emptyList();entries=emptyList();selected=emptySet();consent=false;answer=null;ranking=emptyList();status=""}
+    fun reset(){sources=emptyList();entries=emptyList();selected=emptySet();consent=false;answer=null;ranking=emptyList();answerSources=emptyList();assessments=emptyMap();status=""}
     CardArea{
         Label("公开医学循证 RAG",18,Ink,true)
         Label("独立公开问题；不自动读取或外发患者档案。文献类型、证据等级与适用性需人工核验。",13,Muted)
@@ -99,7 +101,7 @@ import kotlinx.coroutines.launch
             val frozen=ranking.takeIf{it.isNotEmpty()}?.map{it.source}?:chosen.toList();val q=snapshot
             busy=true;answer=null;status=""
             scope.launch{
-                try{answer=p1ValidateAnswer(target.request(p1RagPrompt(q,frozen)),frozen);status="引用 ID 与逐字引文已校验；不代表医学推论已核验"}
+                try{answer=p1ValidateAnswer(target.request(p1RagPrompt(q,frozen)),frozen);answerSources=frozen;assessments=emptyMap();status="引用 ID 与逐字引文已校验；不代表医学推论已核验"}
                 catch(e:CancellationException){throw e}catch(e:Exception){status="未通过生成或引用校验："+explain(e)}
                 finally{busy=false;consent=false}
             }
@@ -115,6 +117,24 @@ import kotlinx.coroutines.launch
         }
         a.limitations.forEach{Label("局限："+it,13,Muted)}
         Label("已验证引文存在，尚未验证概括是否被证据支持。不能用于处方、诊断或治疗调整。",13,Peach)
+        if(archive!=null){
+            Label("人工证据分类与确定性（可选）",15,Ink,true)
+            answerSources.forEach{s->
+                val assessment=assessments[s.id]?:P1EvidenceAssessment()
+                fun edit(value:P1EvidenceAssessment){assessments=assessments+(s.id to value)}
+                Label(s.id+" · "+s.title,13,Ink,true)
+                Choices(p1EvidenceTypes,assessment.type){edit(assessment.copy(type=it))}
+                Choices(p1Certainties,assessment.certainty){edit(assessment.copy(certainty=it))}
+                if(assessment.certainty!="未评定"){
+                    Field("人工审核人",assessment.reviewer){edit(assessment.copy(reviewer=it.take(80)))}
+                    Field("评级理由及适用性局限",assessment.rationale,true){edit(assessment.copy(rationale=it.take(500)))}
+                }
+            }
+            OutlinedButton(onClick={
+                runCatching{p1BuildArchive(snapshot,answerSources,a,assessments)}.onSuccess{archive(it)}.onFailure{status=it.message?:"学习记录未保存"}
+            },enabled=!busy){Text("保存本机循证学习记录")}
+            Label("归档保留原文快照及引用，不纳入后续原始证据检索。",12,Muted)
+        }
     }}
 }
 

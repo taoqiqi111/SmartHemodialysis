@@ -62,4 +62,16 @@ class P1EvidenceReviewTest {
         val unverified=same.copy(id="unverified",labMetadata=LabMetadata(verified=false))
         assertEquals(listOf(same.id),p1TemporalContext(listOf(same,other,stale,unverified),symptom).nearbyLabs.map{it.id})
     }
+
+    @Test fun generatedSummaryNeverEntersEvidenceRetrieval(){
+        val answer=P1Answer(listOf(P1Claim("合成摘要",listOf(P1Citation("L1","synthetic evidence passage")))),emptyList())
+        val r=p1BuildArchive("synthetic evidence",listOf(src),answer,emptyMap(),"2026-01-01")
+        assertEquals(P1_SUMMARY_GROUP,r.group)
+        assertTrue(r.notes.contains(p1EvidenceFingerprint(src)))
+        assertTrue(p1LocalSources(listOf(r),"synthetic evidence").isEmpty())
+    }
+    @Test fun manualCertaintyRequiresReviewerAndReason(){
+        val a=P1Answer(emptyList(),listOf("证据不足"))
+        assertTrue(runCatching{p1BuildArchive("synthetic",listOf(src),a,mapOf("L1" to P1EvidenceAssessment(certainty="高")))}.isFailure)
+    }
 }

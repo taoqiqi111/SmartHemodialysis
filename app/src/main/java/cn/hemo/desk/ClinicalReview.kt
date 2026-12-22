@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
         OutlinedButton({open(h.record)}){Text("查看原文记录")}
     }}
 }
-@Composable fun ClinicalReview(d:Desk,p:Patient,open:(Record)->Unit,setup:()->Unit){
+@Composable fun ClinicalReview(d:Desk,p:Patient,open:(Record)->Unit,setup:()->Unit,archive:((Record)->Unit)?=null){
     val c=patientContext(d,p.id)?:return
     var q by remember(p.id){mutableStateOf("")}
     var queried by remember(p.id){mutableStateOf("")}
@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
     val scope=rememberCoroutineScope()
     val channel=d.connections[d.activeChannel]
     P1PatientPanel(d,p,open)
-    P1RagPanel(d,open,setup)
+    P1RagPanel(d,open,setup,archive)
     CardArea{
         Label("患者临床上下文",18,Ink,true)
         Label("化验 "+c.labs.size+" · 现用药 "+c.meds.size+" · 症状 "+c.symptoms.size+" · 待复查 "+c.rechecks.size,13,Ocean)
