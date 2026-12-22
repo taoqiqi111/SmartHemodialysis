@@ -1,0 +1,40 @@
+# 更新记录
+
+## 0.1.0-draft — 2026-12-21
+
+### 已交付（文档）
+
+- 从当前对话合并 Android 血液透析专科临床工作站的全部已讨论模块，形成 32 条需求、14 份 Markdown 文件。
+- 核心：患者档案、批量化验 OCR/自动归档/横向比较、药品库/说明书识别、临床用药安全审查、复查与疗效追踪、A4 用药表、RAG 与微信临床经验检索、症状鉴别及病理机制、透析/通路/记忆/群体筛查、计算器及报告。
+- API：PG Gemini 4N/4H/HE、Kiro Claude、硅基流动、可选 OpenAI，任务调度、能力探测、故障处理和隐私门槛。
+- 新增明确的临床规则审批、证据核验、患者隔离、备份恢复、测试矩阵及临床发布条件。
+- 统一设计：本地优先、成人维持性血透医生个人工作站作为默认，Android 原生；多人/服务器/真实数据使用须另行决定及批准。
+
+### 修订与限制
+
+- 不沿用聊天中未验证的具体模型全名、ID、价格、医学阈值、说明书/指南版本或引用。保留为待核验候选，不作为正式临床数据。
+- 不包含真实患者姓名、化验图片、病历或由真实患者化验复制的测试数据；示例为合成。
+- 当前仅为开发规格，无实际源码、构建、APK、联网服务配置、临床规则审批或验证。不能声称 App 已实现或可用于真实临床。
+
+## 后续版本记录模板
+
+```text
+## <version> — <date>
+commit / PR:
+Added: [Rxx] ...
+Changed: ...
+Fixed: ...
+Data/schema migration: ...
+Medical rule / prompt / source changes: ...
+Tests run (commands + actual results): ...
+Skipped/failed tests and blockers: ...
+Clinical approval state: NOT_VALIDATED / ...
+APK and checksum (if actually built): ...
+Remaining requirements: ...
+```
+
+所有未实现需求继续保留在 REQUIREMENTS.md 与 ROADMAP.md；每次更新区分文档、工程及医学验证状态。
+
+## 0.1.1 需求增补
+
+0.1.1 文档增补：公众号文章分享、多图/长图OCR、自动整理与可检索临床知识卡；尚未实现或编译。

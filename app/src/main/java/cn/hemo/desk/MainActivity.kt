@@ -114,11 +114,14 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}.onFailure{notify(it.message.orEmpty())}
                     }
                     "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
+                    "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")})
+                    "智能用药审核"->if(p!=null)MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         vm.write(d.save(change)){back()}
                     })
                     in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
                         patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
+                        selectedPatient=p,allPatients=d.people,libraryRecords=d.records.filter{it.kind=="资料"&&it.owner.isBlank()},
                         collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}
                     ){r,pics,extras->
                         runCatching{
@@ -149,13 +152,22 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     }
                     "AI 助手"->OnlinePage(d,vm.onlineSession,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
                     "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
+                    "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
+                    "公开文献语义检索"->PublicRetrieval(d,::open)
+                    "加密备份"->BackupScreen(vm,d)
                     "知识库"->{
-                        ButtonBar("导入截图或文字",Icons.Outlined.Add){push("资料")}
+                        ButtonBar("导入截图、PDF、Word 或文字",Icons.Outlined.Add){push("资料")}
+                        ButtonBar("公开文献语义检索",Icons.Outlined.Search){push("公开文献语义检索")}
                         var q by remember{mutableStateOf("")}
                         Field("搜索原文、标题与标签，空格分词",q){q=it}
                         var group by remember{mutableStateOf("全部")}
                         Choices(listOf("全部")+bookGroups,group){group=it}
                         val books=excerpts(d.records,q).filter{group=="全部"||it.group==group}
+                        if(q.isNotBlank()){
+                            Group("相关原文片段")
+                            EvidenceResults(remember(d.records,q,group){findEvidence(d.records.filter{group=="全部"||it.group==group},q,6)},::open)
+                            Group("匹配资料")
+                        }
                         if(books.isEmpty())Empty("暂无匹配资料。支持通过系统分享导入单张图片或文字。")
                         books.forEach{r->CardArea{
                             Pill(r.group)
@@ -166,11 +178,13 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "设置"->{
                         CardArea{
                             Item("AI 接口配置",d.connections[d.activeChannel]?.let{d.activeChannel+" · "+it.model}?:"尚未配置 · 可使用 Europe PMC",Icons.Outlined.Settings){push("接口配置")}
+                            Item("任务模型配置","任务独立渠道及模型 · 合成资料测试",Icons.Outlined.Settings){push("任务模型配置")}
                         }
                         CardArea{
                             Label("本机数据",17,bold=true)
                             Label("${d.people.size} 份档案  ·  ${d.records.size} 条记录")
-                            Label("本地保存，设备密钥加密。卸载会丢失记录。无云同步或自动备份。",14,Muted)
+                            Label("本地保存，设备密钥加密。支持手动密码加密备份，无云同步或自动备份。",14,Muted)
+                            Item("加密备份与恢复","密码保护 · 不包含API密钥",Icons.Outlined.FolderOpen){push("加密备份")}
                             Item("清空全部演示数据","包括 API 密钥和知识资料",Icons.Outlined.DeleteOutline,Peach){reset=true}
                         }
                         CardArea{

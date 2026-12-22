@@ -519,3 +519,69 @@ suspend fun Channel.request(question:String,probe:Boolean=false):String{
     }
     return answerText(http(root+path,body,headers()),protocol)
 }
+
+
+// No real patient image or user-entered data can enter this probe.
+suspend fun Channel.syntheticVisionProbe():String{
+    require(base.startsWith("https://",true)){"视觉测试仅支持 HTTPS"}
+    require(model.isNotBlank()){"请选择模型"}
+    val bmp=android.graphics.Bitmap.createBitmap(640,320,android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas=android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val paint=android.graphics.Paint().apply{color=android.graphics.Color.BLACK;textSize=26f;isAntiAlias=true}
+    listOf("SYNTHETIC TEST ONLY","Hb   105   g/L   115-150","K    4.5   mmol/L   3.5-5.5","Sample: 2026-01-01").forEachIndexed{i,s->canvas.drawText(s,18f,48f+i*65f,paint)}
+    val bytes=java.io.ByteArrayOutputStream().use{bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it);it.toByteArray()}
+    bmp.recycle()
+    val image=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)
+    val prompt="Read the synthetic test image. Return visible items, values, units and intervals. Do not infer missing values or give medical advice."
+    val native=protocol==protocols[1]
+    require(protocol!=protocols[2]){"视觉探测支持 Gemini 原生及 OpenAI 兼容协议"}
+    if(native)require(model.matches(Regex("[a-zA-Z0-9_.-]+"))){"模型 ID 格式错误"}
+    val body=buildJsonObject{
+        if(native){
+            putJsonArray("contents"){addJsonObject{putJsonArray("parts"){
+                addJsonObject{put("text",prompt)}
+                addJsonObject{putJsonObject("inline_data"){put("mime_type","image/png");put("data",image)}}
+            }}}
+        }else{
+            put("model",model)
+            putJsonArray("messages"){addJsonObject{put("role","user");putJsonArray("content"){
+                addJsonObject{put("type","text");put("text",prompt)}
+                addJsonObject{put("type","image_url");putJsonObject("image_url"){put("url","data:image/png;base64,"+image)}}
+            }}}
+        }
+    }
+    val path=if(native)"/models/"+model+":generateContent" else "/chat/completions"
+    return answerText(http(endpoint(base)+path,body,headers()),protocol)
+}
+
+
+// Caller must show and obtain permission for every public excerpt before submitting.
+suspend fun Channel.embedPublic(modelId:String,inputs:List<String>):List<List<Double>>{
+    require(base.startsWith("https://",true)&&protocol==protocols[0]){"向量接口需要 HTTPS 和兼容协议"}
+    require(modelId.isNotBlank()&&inputs.size in 1..25&&inputs.all{it.isNotBlank()&&it.length<=2000}){"请核对模型与文本长度"}
+    val body=buildJsonObject{put("model",modelId);putJsonArray("input"){inputs.forEach{add(JsonPrimitive(it))}}}
+    val data=http(endpoint(base)+"/embeddings",body,headers()).arr("data")
+    require(data.size==inputs.size){"向量数量与输入不一致"}
+    val byIndex=data.associateBy{it["index"]?.jsonPrimitive?.intOrNull}
+    require(byIndex.keys==inputs.indices.toSet()){"向量索引不一致"}
+    val vectors=inputs.indices.map{i->byIndex.getValue(i)["embedding"]!!.jsonArray.map{it.jsonPrimitive.double}}
+    require(vectors.all{it.isNotEmpty()&&it.size==vectors.first().size&&it.size<=8192&&it.all{v->v.isFinite()}}){"向量数据无效"}
+    return vectors
+}
+suspend fun Channel.rerankPublic(modelId:String,query:String,documents:List<String>):List<Pair<Int,Double>>{
+    require(base.startsWith("https://",true)&&protocol==protocols[0]){"重排序接口需要 HTTPS 和兼容协议"}
+    require(modelId.isNotBlank()&&query.isNotBlank()&&query.length<=500&&documents.size in 1..24&&documents.all{it.length<=2000}){"输入超出限制"}
+    val body=buildJsonObject{
+        put("model",modelId);put("query",query);put("top_n",documents.size);put("return_documents",false)
+        putJsonArray("documents"){documents.forEach{add(JsonPrimitive(it))}}
+    }
+    val rows=http(endpoint(base)+"/rerank",body,headers()).arr("results").map{
+        val i=it["index"]!!.jsonPrimitive.int
+        val s=it["relevance_score"]!!.jsonPrimitive.double
+        require(i in documents.indices&&s.isFinite()){"重排序结果异常"}
+        i to s
+    }
+    require(rows.isNotEmpty()&&rows.distinctBy{it.first}.size==rows.size){"重排序结果无效"}
+    return rows.sortedByDescending{it.second}
+}

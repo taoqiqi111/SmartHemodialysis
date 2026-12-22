@@ -63,11 +63,13 @@ import androidx.compose.ui.unit.*
             }
         }
     }
+    ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
     Choices(kinds+listOf("时间轴"),tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
+        ButtonBar("智能选药与联合用药审核",Icons.Outlined.Medication){add("智能用药审核")}
         if(list.isNotEmpty()){
             var large by remember{mutableStateOf(true)}
             var tpl by remember{mutableStateOf("分类版")}
@@ -95,13 +97,13 @@ import androidx.compose.ui.unit.*
                             val rows=shownRows.filter{slot(it)==b}
                             if(rows.isNotEmpty()){
                                 Label(b,15,Ocean,true)
-                                rows.forEach{Label("${it.title}  ${it.notes}",if(large)17 else 14)}
+                                rows.forEach{Label(it.title+"  "+medicationSummary(it),if(large)17 else 14)}
                             }
                         }
                     }else{
                         shownRows.groupBy{it.group}.forEach{(g,rs)->
                             Label(g,15,Ocean,true)
-                            rs.forEach{Label((if(it.done)"[已停用] " else "")+it.title+"  "+it.notes,if(large)17 else 14)}
+                            rs.forEach{Label((if(it.done)"[已停用] " else "")+it.title+"  "+medicationSummary(it),if(large)17 else 14)}
                         }
                     }
                 }
@@ -124,7 +126,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         append("<h2>患者用药清单（${htmlEncode(template)} · 仅供核对）</h2><p class='meta'>编号：${htmlEncode(p.code)}　姓名：${htmlEncode(p.name)}　班次：${htmlEncode(p.schedule.ifBlank{"—"})}　日期：${today()}</p><table><thead><tr><th style='width:34%'>分类 / 药品</th><th>用法、频次、时间与备注</th></tr></thead>")
         rows.sortedBy{it.group}.forEach{
             val status=if(it.done)" [已停用]" else ""
-            append("<tr><td><b>${htmlEncode(it.group)}</b><br>${htmlEncode(it.title+status)}</td><td>${htmlEncode(it.notes)}</td></tr>")
+            append("<tr><td><b>${htmlEncode(it.group)}</b><br>${htmlEncode(it.title+status)}</td><td>${htmlEncode(medicationSummary(it))}</td></tr>")
         }
         append("</table><p class='sign'>请以医生当面确认的正式处方为准。　医生签字：____________　下次复查：____________</p></html>")
     }
@@ -143,9 +145,32 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         Label(r.title,21,bold=true)
         Label(r.date,14,Muted)
         if(r.tags.isNotEmpty())Label(r.tags,14,Teal)
-        r.rows.forEach{v->Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit,15,Ocean,true)}}
-        if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
-        if(r.kind=="资料")Label(r.source,13,Muted) else Selection(r.source)
+        if(r.kind=="化验"){
+            val meta=r.labMetadata
+            Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
+            Label(if(meta.verified)"已人工核对（演示）" else "旧记录或未核验来源",12,Muted)
+        }
+        r.rows.forEach{v->
+            Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
+            if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
+        }
+        if(r.kind=="用药")Label(medicationSummary(r),16) else if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
+        if(r.kind=="资料"){
+            Label(r.source,13,Muted)
+            val info=r.documentInfo
+            Label(listOf(info.format,info.completeness,info.version,info.product,info.manufacturer,info.approvalNumber).filter{it.isNotBlank()}.joinToString(" · "),13,Muted)
+            val cards=remember(r){extractCards(r)}
+            if(cards.isNotEmpty()){
+                var expanded by remember(r.id){mutableStateOf(false)}
+                TextButton({expanded=!expanded}){Text(if(expanded)"收起原文知识卡" else "展开原文知识卡（"+cards.size+"）")}
+                if(expanded)cards.forEach{card->
+                    HorizontalDivider()
+                    Label(card.title,16,Ocean,true)
+                    Label("原文字符 "+(card.start+1)+"–"+card.end+" · 未审核",12,Muted)
+                    androidx.compose.foundation.text.selection.SelectionContainer{Label(card.excerpt,14)}
+                }
+            }
+        } else Selection(r.source)
     }
     if(r.photo.isNotBlank()) r.photo.split(",").forEach{id->
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}
