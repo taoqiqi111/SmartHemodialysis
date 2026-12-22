@@ -80,6 +80,9 @@ class P2ClinicalTest{
         assertEquals("",old.accessStatus)
         assertEquals("",old.flowMlMin)
         assertEquals("",old.reviewer)
+        val legacyRecord=Json.decodeFromString<Record>("""{"owner":"P","kind":"通路","title":"旧版通路记录","accessEvent":{"accessId":"LEGACY-1","type":"AVF","event":"建立"}}""")
+        assertEquals("LEGACY-1",legacyRecord.accessEvent?.accessId)
+        assertEquals("",legacyRecord.accessEvent?.flowMlMin)
         val roundTrip=Json.decodeFromString<AccessEvent>(Json.encodeToString(old))
         assertEquals(old,roundTrip)
     }
@@ -97,7 +100,7 @@ class P2ClinicalTest{
             Record(owner="OTHER",kind="症状",title="OTHER-PATIENT-SECRET",date="2026-12-08",notes="不得出现在本患者报告")
         )
         val html=buildClinicalReportHtml(p,records,ClinicalReportOptions(),"2026-12-22")
-        listOf("合成病史","示例产品","血钾","FX80","URR","复查血钾","AVF-1","狭窄","演示检查员","透析中不适","通路宣教").forEach{assertTrue("missing "+it,html.contains(it))}
+        listOf("合成病史","示例产品","血钾","FX80","URR","复查血钾","交通安排","AVF-1","狭窄","演示检查员","透析中不适","血管通路","通路宣教").forEach{assertTrue("missing "+it,html.contains(it))}
         assertFalse(html.contains("OTHER-PATIENT-SECRET"))
         assertTrue(html.contains("本报告仅汇总本机录入资料"))
     }

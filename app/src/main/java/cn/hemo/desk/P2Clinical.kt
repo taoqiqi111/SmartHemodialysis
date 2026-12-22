@@ -170,7 +170,7 @@ fun buildClinicalReportHtml(patient:Patient,records:List<Record>,options:Clinica
         out.append("<h2>患者宣教与共同计划（"+education.size+"）</h2><table><thead><tr><th>日期/主题</th><th>执行情况与困难</th><th>共同计划/复述</th><th>下次回访</th></tr></thead>")
         education.forEach{r->
             val e=r.education
-            out.append("<tr><td>"+reportCell(r.date+" · "+(e?.topic?:r.title))+"</td><td>"+reportCell(e?.adherence.orEmpty()+" · "+e?.barriers.orEmpty())+"</td><td>"+reportCell(e?.agreedPlan.orEmpty()+" · "+e?.teachBack.orEmpty())+"</td><td>"+reportCell(e?.nextReview.orEmpty())+"</td></tr>")
+            out.append("<tr><td>"+reportCell(r.date+" · "+(e?.topic?: "主题未记录")+" · "+r.title)+"</td><td>"+reportCell(e?.adherence.orEmpty()+" · "+e?.barriers.orEmpty())+"</td><td>"+reportCell(e?.agreedPlan.orEmpty()+" · "+e?.teachBack.orEmpty())+"</td><td>"+reportCell(e?.nextReview.orEmpty())+"</td></tr>")
         }
         out.append("</table>")
     }

@@ -73,14 +73,26 @@ import java.util.Locale
                     Column(Modifier.weight(1f)){Label(item.accessId,15,Ink,true);Label(item.type+" · "+item.side+" · "+item.site,12,Muted)}
                     Pill(item.status,if(item.status=="功能异常待评估"||item.status=="已失功")Peach else Teal)
                 }
-                Label("建立："+item.establishedDate.ifBlank{"未记录"}+" · 最近事件："+item.lastEventDate+" · "+item.latest.accessEvent?.event.orEmpty(),12,Muted)
                 val a=item.latest.accessEvent!!
+                Label("建立："+item.establishedDate.ifBlank{"未记录"}+" · 最近事件："+item.lastEventDate+" · "+a.event,12,Muted)
+                Label("最近穿刺："+a.lastCannulationDate.ifBlank{"未记录"}+" · 检查日期："+a.reviewedAt.ifBlank{"未记录"},12,Muted)
                 Label("震颤 "+a.thrill.ifBlank{"未记录"}+" · 杂音 "+a.bruit.ifBlank{"未记录"}+" · 血流 "+a.flowMlMin.ifBlank{"未记录"}+" mL/min",13)
                 Label("狭窄 "+a.stenosisPercent.ifBlank{"未记录"}+"% · 再循环 "+a.recirculationPercent.ifBlank{"未记录"}+"% · 感染评估 "+a.infectionAssessment.ifBlank{"未记录"},12,Muted)
                 val state=item.reviewState(today)
                 Label("下次复查："+item.nextReview.ifBlank{"未安排"}+" · "+state,13,if(state=="已逾期")Peach else Muted)
-                TextButton(onClick={open(item.latest)}){Text("查看最近事件与完整历史")}
-                item.events.drop(1).take(4).forEach{event->Label("· "+event.date+"  "+event.accessEvent?.event.orEmpty()+"  "+event.accessEvent?.outcome.orEmpty(),12,Muted)}
+                TextButton(onClick={open(item.latest)}){Text("查看最近事件")}
+                val history=item.events.drop(1)
+                var showAll by remember(item.accessId,item.events.size){mutableStateOf(false)}
+                history.take(if(showAll)history.size else 4).forEach{event->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Label("· "+event.date+"  "+event.accessEvent?.event.orEmpty()+" · "+event.title,12,Muted)
+                            if(event.accessEvent?.outcome.orEmpty().isNotBlank())Label(event.accessEvent?.outcome.orEmpty(),11,Muted)
+                        }
+                        TextButton(onClick={open(event)}){Text("查看")}
+                    }
+                }
+                if(history.size>4)TextButton(onClick={showAll=!showAll}){Text(if(showAll)"收起历史" else "展开全部事件（"+(history.size-4)+"）")}
             }
         }
         Label("血流量、狭窄率和再循环率仅展示原始录入/报告数值；不自动套用阈值或诊断狭窄、血栓及感染。",12,Muted)
