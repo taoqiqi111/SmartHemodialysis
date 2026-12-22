@@ -23,6 +23,9 @@ class MainActivity:ComponentActivity(){
     private val model by viewModels<DeskModel>()
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        SecureDocuments.initialize(applicationContext)
+        TranslationArchive.initialize(applicationContext)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         runCatching{android.webkit.WebView.enableSlowWholeDocumentDraw()}
         enableEdgeToEdge()
         // Camera capture uses an app-private temporary file until the result comes back.
@@ -108,6 +111,10 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         Field("搜索姓名、编号或班次",search){search=it}
                         if(s.page=="患者")Choices(listOf("使用中","已归档"),if(archive)"已归档" else "使用中"){archive=it=="已归档"}
                         ButtonBar("新建档案",Icons.Outlined.PersonAdd){push("新建档案")}
+                        if(s.page=="患者"&&!archive){
+                            OutlinedButton({push("批量导入患者")}){Text("批量导入患者")}
+                            OutlinedButton({push("化验",mode="自动匹配")}){Text("识别化验单并匹配患者")}
+                        }
                         val found=d.people.filter{it.archived==archive&&(it.name+it.code+it.schedule+it.hospitalIdentities.joinToString(" "){h->h.hospital+" "+h.patientNumber}).contains(search,true)}
                         var visible by remember(search,archive){mutableIntStateOf(40)}
                         if(found.isEmpty())Empty("未找到对应档案。")
@@ -118,6 +125,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         }}}
                         if(found.size>visible)OutlinedButton({visible+=40}){Text("加载更多（"+visible+" / "+found.size+"）")}
                     }
+                    "批量导入患者"->BatchPatientImport(d){next->vm.write(next){notify("选中患者已建档");root("患者")}}
                     "新建档案","编辑档案"->PatientForm(p,collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}){a->
                         runCatching{d.upsert(a)}.onSuccess{vm.write(it){
                             if(a.archived)root("患者")else if(stack.dropLast(1).last().page=="选择患者")back()

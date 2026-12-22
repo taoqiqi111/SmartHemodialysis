@@ -135,7 +135,7 @@ private fun labOcrText(vision:com.google.mlkit.vision.text.Text,width:Int):Strin
 }
 
 
-private suspend fun recognizeBitmap(bitmap:Bitmap,labTable:Boolean=false,onRaw:(String)->Unit={}):Result<String> = runCatching {
+private suspend fun recognizeBitmap(bitmap:Bitmap,labTable:Boolean=false,rosterTable:Boolean=false,onRaw:(String)->Unit={}):Result<String> = runCatching {
     val reader=TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
     try{
         suspendCancellableCoroutine<Text>{co->
@@ -143,11 +143,17 @@ private suspend fun recognizeBitmap(bitmap:Bitmap,labTable:Boolean=false,onRaw:(
                 .addOnSuccessListener{if(co.isActive)co.resume(it)}
                 .addOnFailureListener{if(co.isActive)co.resumeWithException(it)}
                 .addOnCanceledListener{co.cancel()}
-        }.let{onRaw(it.text);if(labTable)labOcrText(it,bitmap.width) else extractStructuredText(it,bitmap.width)}
+        }.let{vision->
+            onRaw(vision.text)
+            if(rosterTable){
+                val cells=vision.textBlocks.flatMap{it.lines}.mapNotNull{line->line.boundingBox?.let{b->LabOcrBox(line.text,b.left,b.top,b.right,b.bottom)}}
+                reconstructRoster(cells)
+            }else if(labTable)labOcrText(vision,bitmap.width) else extractStructuredText(vision,bitmap.width)
+        }
     } finally {reader.close()}
 }
 
-suspend fun scan(c:Context,uri:Uri,labTable:Boolean=false):Page=withContext(Dispatchers.IO) {
+suspend fun scan(c:Context,uri:Uri,labTable:Boolean=false,rosterTable:Boolean=false):Page=withContext(Dispatchers.IO) {
     require(uri.scheme=="content"||uri.scheme=="file"){"仅允许选中的本机文件"}
     val rawBytes=readUriBytes(c,uri)
     val decoded=runCatching{decodeWithImageDecoder(rawBytes)}.getOrElse{decodeWithBitmapFactory(rawBytes)}
@@ -157,14 +163,17 @@ suspend fun scan(c:Context,uri:Uri,labTable:Boolean=false):Page=withContext(Disp
         it.toByteArray()
     }
     var original=""
-    val job=recognizeBitmap(bitmap,labTable){original=it}
+    val job=recognizeBitmap(bitmap,labTable,rosterTable){original=it}
     ensureActive()
     val err=when{
         job.isFailure->"识别失败：${job.exceptionOrNull()?.message?.take(60)?:"请查看图片后手录"}"
-        job.getOrNull().isNullOrBlank()->"未识别到文字，请查看图片后手录"
+        job.getOrNull().isNullOrBlank()->if(rosterTable)"未识别到明确的姓名及患者ID表头，请手工整理文本" else "未识别到文字，请查看图片后手录"
         else->""
     }
-    Page(bytes=bytes,raw=job.getOrDefault(""),error=err,originalRaw=original)
+    val quality=if(minOf(bitmap.width,bitmap.height)<600)"图片分辨率偏低，请核对小数点、单位及身份字段" else ""
+    bitmap.recycle()
+    if(decoded!==bitmap&&!decoded.isRecycled)decoded.recycle()
+    Page(bytes=bytes,raw=job.getOrDefault(""),error=listOf(err,quality).filter{it.isNotBlank()}.joinToString("；"),originalRaw=original)
 }
 
 private fun parseDocxText(data:ByteArray):String{

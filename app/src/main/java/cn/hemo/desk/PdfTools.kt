@@ -216,7 +216,7 @@ fun pdfDir(ctx: Context): File = File(ctx.filesDir, "docs").apply { mkdirs() }
 
 fun resolvePdfFile(ctx: Context, name: String): File? {
     if (name.isBlank() || !safePdfName.matches(name)) return null
-    return File(pdfDir(ctx), name).takeIf { it.exists() && it.length() > 0L }
+    return SecureDocuments.reader(ctx,name)
 }
 
 fun savePdfBytes(ctx: Context, data: ByteArray, prefix: String = "doc"): Pair<String, Int> {
@@ -225,7 +225,7 @@ fun savePdfBytes(ctx: Context, data: ByteArray, prefix: String = "doc"): Pair<St
         data[2] == 'D'.code.toByte() && data[3] == 'F'.code.toByte()
     require(hasMagic) { "不是有效的 PDF 文件" }
     val fileName = "${prefix}_${uid()}.pdf"
-    val target = File(pdfDir(ctx), fileName)
+    val target = File.createTempFile("validate_",".pdf",File(ctx.cacheDir,"pdf-reader").apply{mkdirs()})
     target.writeBytes(data)
     return try {
         val count = ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -234,11 +234,11 @@ fun savePdfBytes(ctx: Context, data: ByteArray, prefix: String = "doc"): Pair<St
                 r.pageCount
             }
         }
+        SecureDocuments.store(ctx,fileName,data)
         fileName to count
     } catch (e: Exception) {
-        runCatching { target.delete() }
         throw OnlineError("无法读取 PDF：${e.message ?: "文件可能已加密或损坏"}")
-    }
+    } finally {target.delete()}
 }
 
 fun openPdfExternally(ctx: Context, file: File) {
@@ -346,8 +346,10 @@ suspend fun renderHtmlToPdf(
                 }
 
                 val fileName = "${prefix}_${uid()}.pdf"
-                target = File(pdfDir(ctx), fileName)
+                target = File.createTempFile("render_",".pdf",File(ctx.cacheDir,"pdf-reader").apply{mkdirs()})
                 FileOutputStream(target).use { out -> pdfDoc.writeTo(out) }
+                require(target.length()<=50L*1024*1024){"生成 PDF 超过50MB"}
+                SecureDocuments.store(ctx,fileName,target.readBytes())
 
                 finished = true
                 cleanup()
@@ -356,6 +358,7 @@ suspend fun renderHtmlToPdf(
                 target?.let { runCatching { it.delete() } }
                 fail(OnlineError("生成 PDF 失败：${e.message?.take(60) ?: "请重试"}"))
             } finally {
+                target?.delete()
                 runCatching { pdfDoc?.close() }
             }
         }

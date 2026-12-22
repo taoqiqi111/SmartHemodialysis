@@ -245,6 +245,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var progress by remember{mutableStateOf("")}
     var warning by remember{mutableStateOf("")}
     var confirm by remember{mutableStateOf(false)}
+    var mixedReport by remember{mutableStateOf(false)}
+    val targetPatient=if(lab)allPatients.firstOrNull{it.id==r.owner} else selectedPatient
     var filePath by rememberSaveable{mutableStateOf("")}
     var worker by remember{mutableStateOf<Job?>(null)}
     var drugDialogTab by remember{mutableStateOf<String?>(null)}
@@ -269,6 +271,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 warning=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
                 if(lab){
                     val parsed=labDraft(raw)
+                    mixedReport=mixedLabIdentity(result.map{labDraft(it.originalRaw.ifBlank{it.raw}).metadata})
+                    if(mixedReport)warning+=" 多张图片身份或采样日期冲突，禁止保存，请重新选择同一报告。"
                     input=parsed.rows.joinToString("\n",transform=::labLine)
                     r=r.copy(labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
                     warning+=" 已提取 "+parsed.rows.size+" 项，"+parsed.unmatched+" 个疑似项目未解析或重复；请核对原图全部项目。"
@@ -436,10 +440,14 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 Field("检验机构",r.labMetadata.institution){r=r.copy(labMetadata=r.labMetadata.copy(institution=it));confirm=false}
                 Field("标本类型",r.labMetadata.specimen){r=r.copy(labMetadata=r.labMetadata.copy(specimen=it));confirm=false}
                 Field("检测方法",r.labMetadata.method){r=r.copy(labMetadata=r.labMetadata.copy(method=it));confirm=false}
-                val identity=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
+                val identity=checkLabIdentity(r.labMetadata,targetPatient,allPatients)
                 val suggested=suggestLabPatient(r.labMetadata,allPatients).patient
-                if(suggested!=null)Label("匹配档案："+suggested.name+" · "+suggested.code+"（仅推荐，不自动转存）",13,Ocean)
-                Label("当前档案："+(selectedPatient?.name?:"未选")+" · "+(selectedPatient?.code?:""),13,Ocean)
+                if(suggested!=null){
+                    Label("匹配档案："+suggested.name+" · "+suggested.code+"（仅推荐，不自动转存）",13,Ocean)
+                    if(existing==null&&suggested.id!=r.owner)OutlinedButton({r=r.copy(owner=suggested.id);confirm=false}){Text("选用匹配档案")}
+                }
+                if(mode=="自动匹配"&&r.owner.isBlank())Label("请核对发号医院与患者ID，再选择系统推荐档案。未匹配请从患者详情手动录入。",13,Muted)
+                Label("当前档案："+(targetPatient?.name?:"未选")+" · "+(targetPatient?.code?:""),13,Ocean)
                 Label(when(identity){
                     IdentityCheck.MATCH->"报告标识与所选档案初步一致，仍需人工确认。"
                     IdentityCheck.MISSING->"报告身份信息缺失，请核对原图；不自动匹配。"
@@ -587,8 +595,11 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         try{
             if(lab){
-                val idCheck=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
+                val idCheck=checkLabIdentity(r.labMetadata,targetPatient,allPatients)
                 require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确，请核对档案"}
+                require(!mixedReport){"多张报告身份或日期冲突，请重新选择图片"}
+                require(targetPatient!=null){"请先选择患者档案"}
+                if(mode=="自动匹配")require(idCheck==IdentityCheck.MATCH){"自动匹配入口需要医院和患者 ID 一致"}
                 require(confirm){"请先勾选已人工核对患者与化验结果"}
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }

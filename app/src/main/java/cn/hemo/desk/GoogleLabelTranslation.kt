@@ -32,7 +32,10 @@ fun labelTranslationChunks(text:String,max:Int=1800):List<String>{
     }
     return out
 }
-suspend fun googleLabelTranslation(body:String,wifiOnly:Boolean,progress:(String)->Unit):String{
+suspend fun googleLabelTranslation(body:String,wifiOnly:Boolean,progress:(String)->Unit):String=
+    TranslationArchive.cached("mlkit-en-zh-v1",body){googleLabelTranslationUncached(body,wifiOnly,progress)}
+
+private suspend fun googleLabelTranslationUncached(body:String,wifiOnly:Boolean,progress:(String)->Unit):String{
     require(body.isNotBlank()&&body.length<=120000){"单章节超过12万字符，请查看原文PDF"}
     val options=TranslatorOptions.Builder().setSourceLanguage(TranslateLanguage.ENGLISH).setTargetLanguage(TranslateLanguage.CHINESE).build()
     val client=Translation.getClient(options)

@@ -362,7 +362,10 @@ fun parseGoogleTranslate(raw:String):String{
     return result
 }
 
-private suspend fun googleTranslatePost(text:String,sourceLang:String="auto",targetLang:String="zh-CN"):String=withContext(Dispatchers.IO){
+private suspend fun googleTranslatePost(text:String,sourceLang:String="auto",targetLang:String="zh-CN"):String=
+    TranslationArchive.cached("google-web-v1/"+sourceLang+"/"+targetLang,text.trim()){googleTranslateNetwork(text,sourceLang,targetLang)}
+
+private suspend fun googleTranslateNetwork(text:String,sourceLang:String,targetLang:String):String=withContext(Dispatchers.IO){
     val trimmed=text.trim()
     if(trimmed.isEmpty()) return@withContext ""
     val body="q="+URLEncoder.encode(trimmed,"UTF-8")

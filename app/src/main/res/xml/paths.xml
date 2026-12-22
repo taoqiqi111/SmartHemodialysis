@@ -1,4 +1,4 @@
 <paths>
     <cache-path name="snap" path="camera/"/>
-    <files-path name="docs" path="docs/"/>
+    <cache-path name="reader" path="pdf-reader/"/>
 </paths>

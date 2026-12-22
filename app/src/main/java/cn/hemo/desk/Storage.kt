@@ -93,13 +93,13 @@ class DeskModel(app:Application):AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             try{
-                data=withContext(Dispatchers.IO){loadOrMigrate()}
+                data=withContext(Dispatchers.IO){SecureDocuments.migrateLegacy(getApplication<Application>());loadOrMigrate()}
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error="无法读取或迁移本机记录，请检查设备密钥或存储空间。未覆盖原始数据。"}
         }
     }
     suspend fun auditHistory()=withContext(Dispatchers.IO){repository.recentAudit()}
-    fun write(new:Desk,images:Map<String,ByteArray> = emptyMap(),reset:Boolean=false,restoredPdfs:Map<String,ByteArray> = emptyMap(),finished:()->Unit={}){
+    fun write(new:Desk,images:Map<String,ByteArray> = emptyMap(),reset:Boolean=false,restoredPdfs:Map<String,ByteArray> = emptyMap(),restoredTranslations:Map<String,String> = emptyMap(),finished:()->Unit={}){
         val previous=data?:return
         if(busy)return
         busy=true
@@ -107,11 +107,13 @@ class DeskModel(app:Application):AndroidViewModel(app) {
             try{
                 val committed=withContext(Dispatchers.IO){
                     val created=mutableMapOf<String,String>()
+                    val addedTranslations=mutableListOf<String>()
                     var saved=false
                     try{
                         require(!reset||restoredPdfs.isEmpty()){"重置不能同时恢复PDF"}
                         require(restoredPdfs.keys.all{key->new.records.any{it.pdfFile==key}}){"PDF 附件索引异常"}
                         restoredPdfs.forEach{(old,bytes)->created[old]=savePdfBytes(getApplication<Application>(),bytes,"restore").first}
+                        validateTranslationSnapshot(restoredTranslations).forEach{(k,v)->if(TranslationArchive.store(k,v))addedTranslations+=k}
                         val adjusted=new.copy(records=new.records.map{r->created[r.pdfFile]?.let{r.copy(pdfFile=it)}?:r})
                         db.runInTransaction(Runnable{
                         validateDatabaseLayout(adjusted)
@@ -122,9 +124,14 @@ class DeskModel(app:Application):AndroidViewModel(app) {
                         repository.appendAudit(auditChange(previous,adjusted,if(reset)"清空" else if(restoredPdfs.isNotEmpty())"恢复备份" else "保存"))
                         })
                         saved=true
+                        if(reset){
+                            val docClean=runCatching{SecureDocuments.clear(getApplication<Application>())}.isSuccess
+                            val transClean=runCatching{TranslationArchive.clear()}.isSuccess
+                            if(!docClean||!transClean)withContext(Dispatchers.Main){error="数据库已清空，但部分文件未清除；请在设置中重试清空"}
+                        }
                         adjusted
                     }finally{
-                        if(!saved)created.values.forEach{resolvePdfFile(getApplication<Application>(),it)?.delete()}
+                        if(!saved){created.values.forEach{SecureDocuments.remove(getApplication<Application>(),it)};addedTranslations.forEach(TranslationArchive::remove)}
                     }
                 }
                 data=committed
