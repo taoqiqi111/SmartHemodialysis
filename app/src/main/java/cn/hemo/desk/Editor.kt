@@ -199,6 +199,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     patientRecords:List<Record> = emptyList(),
     selectedPatient:Patient?=null,
     allPatients:List<Patient> = emptyList(),
+    libraryRecords:List<Record> = emptyList(),
     collect:((Record)->Unit)?=null,
     submit:(Record,Map<String,ByteArray>,List<Record>)->Unit
 ){
@@ -307,7 +308,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     }
     CardArea{
         DateField(when(kind){"化验"->"采样日期";"复查"->"计划日期";"资料"->"收藏日期";else->"记录日期"},r.date){r=r.copy(date=it);confirm=false}
-        Field(when(kind){"用药"->"药名与规格";"复查"->"复查项目";"症状"->"症状";else->"标题"},r.title){r=r.copy(title=it)}
+        Field(when(kind){"用药"->"药名与规格";"复查"->"复查项目";"症状"->"症状";else->"标题"},r.title){r=r.copy(title=it,medication=if(kind=="用药"&&it!=r.title)MedicationPlan() else r.medication);confirm=false}
         when(kind){
             "化验"->{
                 Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it);confirm=false}
@@ -355,8 +356,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 if(groupDrugs.isNotEmpty()){
                     Label("常用药快选",13,Muted)
                     Choices(groupDrugs.map{it.name},r.title){picked->
-                        val info=groupDrugs.find{it.name==picked}
-                        r=r.copy(title=picked,notes=if(r.notes.isBlank())info?.presetNotes.orEmpty() else r.notes)
+                        r=r.copy(title=picked,notes=if(r.title==picked)r.notes else "",medication=if(r.title==picked)r.medication else MedicationPlan());confirm=false
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -371,8 +371,9 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                         Text("在线查说明书")
                     }
                 }
+                MedicationPlanFields(selectedPatient,r,patientRecords,libraryRecords){updated->r=updated;confirm=false}
                 if(r.title.isNotBlank()){
-                    val liveAlerts=remember(r.title,r.notes,patientRecords){evaluateMedicationSafety(patientRecords,r)}
+                    val liveAlerts=remember(r,patientRecords){evaluateMedicationSafety(patientRecords,r)}
                     if(liveAlerts.isNotEmpty()){
                         HorizontalDivider(color=Edge)
                         liveAlerts.forEach{alert->
@@ -414,8 +415,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 initialGroup=if(drugDialogTab=="内置说明书") r.group else "全部",
                 initialQuery=matchedEn,
                 onDismiss={drugDialogTab=null},
-                onApply={d->r=r.copy(title=d.name,group=d.group,notes=d.presetNotes)},
-                onApplyTitle={t->r=r.copy(title=t)},
+                onApply={d->r=r.copy(title=d.name,group=d.group,notes="",medication=MedicationPlan());confirm=false},
+                onApplyTitle={t->r=r.copy(title=t,notes="",medication=MedicationPlan());confirm=false},
                 onCollect=collect
             )
         }
@@ -478,7 +479,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
-            if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date)){
+            if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
                 require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}
                 val suggested=suggestRechecksForMed(out.title)
                 if(suggested.isNotEmpty()){

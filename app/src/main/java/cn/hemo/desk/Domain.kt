@@ -21,10 +21,15 @@ fun today() = LocalDate.now().toString()
 )
 @Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
 @Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false)
+@Serializable data class MedicationPlan(
+    val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
+    val frequency:String="",val route:String="",val timing:String="",val indication:String="",
+    val phase:String="",val reviewNote:String=""
+)
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
-    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo()
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan()
 )
 @Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap()) {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}

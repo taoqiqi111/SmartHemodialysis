@@ -320,6 +320,7 @@ fun evaluateMedicationSafety(records:List<Record>,extraMed:Record?=null):List<Sa
         )
     }
 
+    alerts+=interactionAlerts(records,extraMed)
     return alerts.sortedBy{it.level.rank}
 }
 
@@ -394,4 +395,3 @@ fun deltaSummary(previous:Double?,current:Double?):String{
 }
 
 fun targetDateAfter(days:Long,anchor:String=today()):String=LocalDate.parse(anchor).plusDays(days).toString()
-

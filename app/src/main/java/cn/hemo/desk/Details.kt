@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.*
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
+        ButtonBar("智能选药与联合用药审核",Icons.Outlined.Medication){add("智能用药审核")}
         if(list.isNotEmpty()){
             var large by remember{mutableStateOf(true)}
             var tpl by remember{mutableStateOf("分类版")}
@@ -96,13 +97,13 @@ import androidx.compose.ui.unit.*
                             val rows=shownRows.filter{slot(it)==b}
                             if(rows.isNotEmpty()){
                                 Label(b,15,Ocean,true)
-                                rows.forEach{Label("${it.title}  ${it.notes}",if(large)17 else 14)}
+                                rows.forEach{Label(it.title+"  "+medicationSummary(it),if(large)17 else 14)}
                             }
                         }
                     }else{
                         shownRows.groupBy{it.group}.forEach{(g,rs)->
                             Label(g,15,Ocean,true)
-                            rs.forEach{Label((if(it.done)"[已停用] " else "")+it.title+"  "+it.notes,if(large)17 else 14)}
+                            rs.forEach{Label((if(it.done)"[已停用] " else "")+it.title+"  "+medicationSummary(it),if(large)17 else 14)}
                         }
                     }
                 }
@@ -125,7 +126,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         append("<h2>患者用药清单（${htmlEncode(template)} · 仅供核对）</h2><p class='meta'>编号：${htmlEncode(p.code)}　姓名：${htmlEncode(p.name)}　班次：${htmlEncode(p.schedule.ifBlank{"—"})}　日期：${today()}</p><table><thead><tr><th style='width:34%'>分类 / 药品</th><th>用法、频次、时间与备注</th></tr></thead>")
         rows.sortedBy{it.group}.forEach{
             val status=if(it.done)" [已停用]" else ""
-            append("<tr><td><b>${htmlEncode(it.group)}</b><br>${htmlEncode(it.title+status)}</td><td>${htmlEncode(it.notes)}</td></tr>")
+            append("<tr><td><b>${htmlEncode(it.group)}</b><br>${htmlEncode(it.title+status)}</td><td>${htmlEncode(medicationSummary(it))}</td></tr>")
         }
         append("</table><p class='sign'>请以医生当面确认的正式处方为准。　医生签字：____________　下次复查：____________</p></html>")
     }
@@ -153,7 +154,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
         }
-        if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
+        if(r.kind=="用药")Label(medicationSummary(r),16) else if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
         if(r.kind=="资料"){
             Label(r.source,13,Muted)
             val info=r.documentInfo

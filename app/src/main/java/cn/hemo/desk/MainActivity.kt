@@ -115,12 +115,13 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     }
                     "患者详情"->if(p!=null)Details(p,d.forPerson(p.id),{page->push(page,p.id)},::open)
                     "患者循证工作台"->if(p!=null)ClinicalReview(d,p,::open,{push("接口配置")})
+                    "智能用药审核"->if(p!=null)MedicationReviewPage(p,d.forPerson(p.id),d.records.filter{it.kind=="资料"&&it.owner.isBlank()})
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
                         vm.write(d.save(change)){back()}
                     })
                     in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
                         patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
-                        selectedPatient=p,allPatients=d.people,
+                        selectedPatient=p,allPatients=d.people,libraryRecords=d.records.filter{it.kind=="资料"&&it.owner.isBlank()},
                         collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}
                     ){r,pics,extras->
                         runCatching{
