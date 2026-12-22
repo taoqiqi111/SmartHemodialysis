@@ -289,7 +289,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     val rows=perPage.flatMapIndexed{i,d->if(audits[i].active)numberedRows(audits[i],i+1)else d.rows.map{it.copy(reportPage=i+1)}}
                     input=rows.joinToString("\n",transform=::labLine)
                     val guess=guessLabType(raw,rows)
-                    val matched=autoLabPatient(meta,allPatients)
+                    val matched=if(result.any{it.ocrIdentityConflict})null else autoLabPatient(meta,allPatients)
                     r=r.copy(owner=matched?.id?:r.owner,labMetadata=meta.copy(reportType=guess.type),date=meta.sampleDate.ifBlank{r.date},title=if(guess.type=="未确定")"化验报告" else guess.type+"报告")
                     val parsed=LabDraft(rows,meta,perPage.sumOf{it.unmatched})
                     warning+=" 类型建议："+guess.type+"（"+guess.reason+"）。"+if(matched!=null)" 已按医院患者ID定位档案，仍需核对。" else " 未取得唯一医院ID匹配，请核对档案。"
@@ -435,7 +435,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         }
         pages.forEach{pg->
             Picture(pg.bytes)
-            if(lab)Selection(if(pg.originalRaw.isNotBlank()&&pg.originalRaw!=pg.raw)"【原始识别文字】\n"+pg.originalRaw+"\n\n【坐标重建文字】\n"+pg.raw else pg.raw)
+            if(lab){
+                if(pg.ocrNotice.isNotBlank())Label(pg.ocrNotice,13,Peach)
+                Selection("【ML Kit原始文字】\n"+pg.originalRaw+"\n\n【编号重建候选】\n"+pg.raw+if(pg.paddleRaw.isNotBlank())"\n\n【PaddleOCR独立识别文字】\n"+pg.paddleRaw else "")
+            }
         }
     }
     CardArea{
@@ -478,7 +481,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 val candidates=labPatientCandidates(r.labMetadata,allPatients)
                 Label("当前档案："+(labPatient?.name?:"未选")+" · "+(labPatient?.code?:""),13,Ocean)
                 if(existing==null){
-                    val auto=autoLabPatient(r.labMetadata,allPatients)
+                    val auto=if(pages.any{it.ocrIdentityConflict})null else autoLabPatient(r.labMetadata,allPatients)
                     if(auto!=null&&auto.id!=r.owner)OutlinedButton({r=r.copy(owner=auto.id)}){Text("切换到医院ID匹配档案："+auto.name)}
                     Field("搜索其他档案（姓名/内部编号）",patientSearch){patientSearch=it}
                     val choices=(candidates+allPatients.filter{!it.archived&&patientSearch.isNotBlank()&&(it.name+" "+it.code).contains(patientSearch,true)}).distinctBy{it.id}.take(30)
@@ -645,7 +648,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             val missing=expected.mapValues{(page,end)->(1..end).filter{n->entered.count{it.reportPage==page&&it.reportNumber==n}!=1}}.filterValues{it.isNotEmpty()}
             if(lab&&expected.isNotEmpty()&&audits.isEmpty())require(missing==r.labMetadata.missingNumbers||partialConfirmed){"编号完整性变化，请核对原报告"}
             val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=identityConfirmed,expectedNumbers=expected,missingNumbers=missing)else r.labMetadata,rows=entered,photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
-                source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
+                source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}+(if(it.paddleRaw.isNotBlank())"\n【PaddleOCR独立候选】\n"+it.paddleRaw else "")}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
                 require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}

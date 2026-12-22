@@ -1,0 +1,4 @@
+# OCR SDK 实际源码接入（尚未构建候选）
+上游 PaddleOCR 5cf92330404ea5860077b488557bdce2268e980e，官方 Android SDK 26 个 Kotlin 文件原样纳入源码，保留 Apache-2.0 授权及版权。运行依赖 ONNX Runtime Android 1.21.1、OpenCV 4.12.0（官方 Maven AAR 代替上游旧 QuickBird 包，需实测兼容）。Gradle preparePaddleOcrModels 后续构建时下载官方固定版本 PP-OCRv6 Small 检测/识别模型及字符配置，两个 ONNX 校验官方 SHA-256；YAML 固定提交并检查格式。模型约31MB，本次未下载或运行模型。
+实际化验图片调用 PaddleOCR.create/recognize/release；通过 ONNX Runtime 执行模型，OpenCV 处理图像。原 Paddle 结果为空时尝试 CLAHE 对比度增强。保留 ML Kit 及编号排序，现有 ML Kit 结果为保守主候选，PaddleOCR 独立核对/补充；两套身份冲突不合并不自动匹配，数值冲突显示编号并保留原始文字，不根据正常范围选择。失败明确回退。患者数据不外发。普通档案和随访逐格识别仍使用原 ML Kit。完整 PP-Structure 表格模型和化验单自动透视校正尚未加入。
+本次未执行 Gradle、APK、真机测试，需验证依赖解析、Native ABI/16KB 对齐、模型加载推理、实际准确率和内存。

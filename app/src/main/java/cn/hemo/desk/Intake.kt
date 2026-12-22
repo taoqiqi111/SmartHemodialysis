@@ -27,7 +27,7 @@ import javax.xml.parsers.SAXParserFactory
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="",val originalRaw:String="")
+data class Page(val id:String=uid(),val bytes:ByteArray,val raw:String,val error:String="",val originalRaw:String="",val paddleRaw:String="",val ocrNotice:String="",val ocrIdentityConflict:Boolean=false)
 data class ImportedDocument(val title:String,val format:String,val text:String,val pages:List<Page> = emptyList(),val error:String="",val pdfFile:String="",val pageCount:Int=0)
 
 private fun readUriBytes(c:Context,uri:Uri,maxBytes:Int=50*1024*1024):ByteArray{
@@ -206,12 +206,25 @@ suspend fun scan(c:Context,uri:Uri,labTable:Boolean=false):Page=withContext(Disp
     var original=""
     val job=recognizeBitmap(bitmap,labTable){original=it}
     ensureActive()
+    var paddleRaw="";var notice="";var identityConflict=false;var combined=job.getOrDefault("")
+    if(labTable){
+        try{
+            val paddle=readPaddleLab(c,bitmap)
+            paddleRaw=paddle.text
+            val dual=compareLocalLabEngines(combined,paddleRaw)
+            combined=dual.raw;identityConflict=dual.identityDisagreement
+            notice=dual.notice+" PaddleOCR低置信度文字块："+paddle.lowConfidence+"/"+paddle.count+"。"
+        }catch(e:CancellationException){throw e}
+        catch(e:LinkageError){notice="PaddleOCR原生库不可用，使用ML Kit候选。"}
+        catch(e:Exception){notice="PaddleOCR加载或推理失败，使用ML Kit候选。"}
+    }
+    ensureActive()
     val err=when{
         job.isFailure->"识别失败：${job.exceptionOrNull()?.message?.take(60)?:"请查看图片后手录"}"
         job.getOrNull().isNullOrBlank()->"未识别到文字，请查看图片后手录"
         else->""
     }
-    Page(bytes=bytes,raw=job.getOrDefault(""),error=err,originalRaw=original)
+    Page(bytes=bytes,raw=combined,error=if(combined.isNotBlank()&&job.isFailure)"ML Kit识别失败，请核对PaddleOCR候选" else err,originalRaw=original,paddleRaw=paddleRaw,ocrNotice=notice,ocrIdentityConflict=identityConflict)
 }
 
 private fun parseDocxText(data:ByteArray):String{
