@@ -107,7 +107,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                             else push(if(s.mode=="拍照"||s.mode=="相册")"化验" else s.mode,a.id,mode=s.mode)
                         }}}
                     }
-                    "新建档案","编辑档案"->PatientForm(p){a->
+                    "新建档案","编辑档案"->PatientForm(p,collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}){a->
                         runCatching{d.upsert(a)}.onSuccess{vm.write(it){
                             if(a.archived)root("患者")else if(stack.dropLast(1).last().page=="选择患者")back()
                             else stack=listOf(Screen("患者"),Screen("患者详情",a.id))
@@ -118,7 +118,8 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         vm.write(d.save(change)){back()}
                     })
                     in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
-                        patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList()
+                        patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
+                        collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}
                     ){r,pics,extras->
                         runCatching{
                             var updated=d.save(r)

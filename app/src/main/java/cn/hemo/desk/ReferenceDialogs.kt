@@ -2,6 +2,11 @@ package cn.hemo.desk
 
 import android.content.Intent
 import android.net.Uri
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,11 +17,340 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
+
+private class KnowledgeTextToolbar(
+    private val view:View,
+    private val onSaveSelection:()->Unit
+):TextToolbar{
+    private var actionMode:ActionMode?=null
+    override var status:TextToolbarStatus=TextToolbarStatus.Hidden
+        private set
+
+    override fun showMenu(
+        rect:Rect,
+        onCopyRequested:(()->Unit)?,
+        onPasteRequested:(()->Unit)?,
+        onCutRequested:(()->Unit)?,
+        onSelectAllRequested:(()->Unit)?
+    ){
+        val callback=object:ActionMode.Callback2(){
+            override fun onCreateActionMode(mode:ActionMode,menu:Menu):Boolean{
+                if(onCopyRequested!=null){
+                    menu.add(0,1,0,"复制").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    menu.add(0,2,1,"加入知识库").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                }
+                if(onSelectAllRequested!=null){
+                    menu.add(0,3,2,"全选").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                }
+                return true
+            }
+            override fun onPrepareActionMode(mode:ActionMode,menu:Menu):Boolean=false
+            override fun onActionItemClicked(mode:ActionMode,item:MenuItem):Boolean{
+                return when(item.itemId){
+                    1->{onCopyRequested?.invoke();mode.finish();true}
+                    2->{
+                        onCopyRequested?.invoke()
+                        view.post{onSaveSelection()}
+                        mode.finish()
+                        true
+                    }
+                    3->{onSelectAllRequested?.invoke();true}
+                    else->false
+                }
+            }
+            override fun onDestroyActionMode(mode:ActionMode){
+                status=TextToolbarStatus.Hidden
+                actionMode=null
+            }
+            override fun onGetContentRect(mode:ActionMode,view:View,outRect:android.graphics.Rect){
+                outRect.set(rect.left.toInt(),rect.top.toInt(),rect.right.toInt(),rect.bottom.toInt())
+            }
+        }
+        if(actionMode==null){
+            status=TextToolbarStatus.Shown
+            actionMode=view.startActionMode(callback,ActionMode.TYPE_FLOATING)
+        }else{
+            actionMode?.invalidate()
+        }
+    }
+
+    override fun hide(){
+        status=TextToolbarStatus.Hidden
+        actionMode?.finish()
+        actionMode=null
+    }
+}
+
+@Composable
+fun PaperReaderDialog(
+    paper:PaperEntry,
+    doc:PaperFullText,
+    alreadySaved:Boolean=false,
+    onDismiss:()->Unit,
+    onCollect:((Record)->Unit)?=null
+){
+    val ctx=LocalContext.current
+    val view=LocalView.current
+    val clipboard=LocalClipboardManager.current
+    val scope=rememberCoroutineScope()
+    var translatedDoc by remember(paper.pmcid){mutableStateOf<PaperFullText?>(null)}
+    var displayMode by remember(paper.pmcid){mutableStateOf("原文")}
+    var transJob by remember{mutableStateOf<Job?>(null)}
+    var transStatus by remember{mutableStateOf("")}
+
+    var snippetText by remember{mutableStateOf<String?>(null)}
+    var snippetTitle by remember{mutableStateOf("")}
+    var snippetGroup by remember{mutableStateOf("文献")}
+    var snippetTags by remember{mutableStateOf("")}
+    var snippetZh by remember{mutableStateOf("")}
+    var snippetBusy by remember{mutableStateOf(false)}
+
+    fun openUrl(url:String){
+        if(url.isBlank())return
+        runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{
+            Toast.makeText(ctx,"未找到浏览器",Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun startTranslate(){
+        if(transJob!=null)return
+        if(translatedDoc!=null){
+            displayMode=when(displayMode){"原文"->"双语对照";"双语对照"->"中文";else->"原文"}
+            return
+        }
+        transStatus="正在调用 Google 翻译…"
+        transJob=scope.launch{
+            try{
+                val zh=translateFullText(doc){msg->transStatus=msg}
+                translatedDoc=zh
+                displayMode="双语对照"
+                transStatus="翻译完成"
+            }catch(e:CancellationException){transStatus="已取消翻译";throw e}
+            catch(e:Exception){transStatus=explain(e)}
+            finally{transJob=null}
+        }
+    }
+    fun openSnippetSaver(){
+        val clip=clipboard.getText()?.text?.trim().orEmpty()
+        if(clip.isBlank()){
+            Toast.makeText(ctx,"请先长按选中或复制一段文字",Toast.LENGTH_SHORT).show()
+            return
+        }
+        snippetText=clip
+        snippetTitle=clip.lineSequence().firstOrNull().orEmpty().take(40).ifBlank{paper.title.take(40)}
+        snippetGroup="文献"
+        snippetTags=listOf(paper.badge,"知识点摘录").filter{it.isNotBlank()}.joinToString(" · ")
+        snippetZh=""
+    }
+
+    val toolbar=remember(view,onCollect){
+        if(onCollect!=null) KnowledgeTextToolbar(view){openSnippetSaver()} else null
+    }
+
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
+            Column(Modifier.fillMaxSize()){
+                Row(
+                    Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=6.dp),
+                    verticalAlignment=Alignment.CenterVertically
+                ){
+                    IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
+                    Label(paper.badge.ifBlank{"全文"},15,Ink,true,Modifier.weight(1f),lines=1)
+                    TextButton(
+                        onClick={startTranslate()},
+                        enabled=transJob==null,
+                        contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)
+                    ){
+                        Text(when{
+                            transJob!=null->"翻译中"
+                            translatedDoc!=null->displayMode
+                            else->"翻译"
+                        })
+                    }
+                    if(paper.pdfUrl.isNotBlank()) TextButton({openUrl(paper.pdfUrl)},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("PDF")}
+                    TextButton({openUrl(paper.link)},contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Text("网页")}
+                }
+                if(transJob!=null){
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth().background(White).padding(horizontal=16.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                        Label(transStatus,12,Ocean,modifier=Modifier.weight(1f))
+                        TextButton({transJob?.cancel()},contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("取消")}
+                    }
+                }else if(translatedDoc!=null || transStatus.isNotBlank()){
+                    Row(
+                        Modifier.fillMaxWidth().background(White).padding(horizontal=12.dp,vertical=4.dp),
+                        verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(8.dp)
+                    ){
+                        if(translatedDoc!=null){
+                            Choices(listOf("原文","双语对照","中文"),displayMode){displayMode=it}
+                        }else{
+                            Label(transStatus,12,if(transStatus.contains("失败")||transStatus.contains("不可"))Peach else Ocean,modifier=Modifier.weight(1f))
+                        }
+                    }
+                }
+                HorizontalDivider(color=Edge)
+                val bodyContent:@Composable ()->Unit={
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+                        verticalArrangement=Arrangement.spacedBy(12.dp)
+                    ){
+                        val zh=translatedDoc
+                        val titleEn=doc.title.ifBlank{paper.title}
+                        val titleZh=zh?.title.orEmpty()
+                        when{
+                            displayMode=="中文" && titleZh.isNotBlank()->Label(titleZh,20,Ink,true)
+                            displayMode=="双语对照" && titleZh.isNotBlank()->{
+                                Label(titleEn,18,Ink,true)
+                                Label(titleZh,17,Ocean,true)
+                            }
+                            else->Label(titleEn,20,Ink,true)
+                        }
+                        val meta=listOf(paper.authors,paper.journal,paper.date).filter{it.isNotBlank()}.joinToString(" · ")
+                        if(meta.isNotBlank()) Label(meta,13,Muted)
+                        doc.sections.forEachIndexed{si,sec->
+                            val secZh=zh?.sections?.getOrNull(si)
+                            if(sec.heading.isNotBlank()){
+                                Spacer(Modifier.height(4.dp))
+                                when{
+                                    displayMode=="中文" && !secZh?.heading.isNullOrBlank()->Label(secZh!!.heading,17,Ocean,true)
+                                    displayMode=="双语对照" && !secZh?.heading.isNullOrBlank()->{
+                                        Label(sec.heading,16,Ocean,true)
+                                        Label(secZh!!.heading,15,Teal,true)
+                                    }
+                                    else->Label(sec.heading,17,Ocean,true)
+                                }
+                            }
+                            sec.paragraphs.forEachIndexed{pi,para->
+                                val paraZh=secZh?.paragraphs?.getOrNull(pi).orEmpty()
+                                when{
+                                    displayMode=="中文" && paraZh.isNotBlank()->Label(paraZh,15,Ink)
+                                    displayMode=="双语对照" && paraZh.isNotBlank()->{
+                                        Label(para,14,Ink)
+                                        Label(paraZh,14,Ocean)
+                                    }
+                                    else->Label(para,15,Ink)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Label("来源：Europe PMC（${paper.pmcid}）· 长按选中关键句子可直接点「加入知识库」",12,Muted)
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()){
+                    if(toolbar!=null){
+                        CompositionLocalProvider(LocalTextToolbar provides toolbar){
+                            SelectionContainer(Modifier.fillMaxSize(),content=bodyContent)
+                        }
+                    }else{
+                        SelectionContainer(Modifier.fillMaxSize(),content=bodyContent)
+                    }
+                }
+                if(onCollect!=null){
+                    HorizontalDivider(color=Edge)
+                    Row(
+                        Modifier.fillMaxWidth().background(White).padding(horizontal=14.dp,vertical=9.dp),
+                        horizontalArrangement=Arrangement.spacedBy(8.dp)
+                    ){
+                        OutlinedButton(
+                            onClick={openSnippetSaver()},
+                            shape=RoundedCornerShape(12.dp),
+                            contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)
+                        ){
+                            Icon(Icons.Outlined.BookmarkAdd,null,Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("剪贴板入库")
+                        }
+                        Button(
+                            onClick={
+                                val tags=listOfNotNull(
+                                    paper.pmcid.takeIf{it.isNotBlank()},
+                                    paper.pmid.takeIf{it.isNotBlank()}?.let{"PMID $it"},
+                                    "Europe PMC"
+                                ).joinToString(" · ")
+                                val header=listOf(paper.authors,paper.journal,paper.date).filter{it.isNotBlank()}.joinToString(" · ")
+                                val body=if(displayMode=="中文" && translatedDoc!=null) translatedDoc!!.toPlainText()
+                                else if(displayMode=="双语对照" && translatedDoc!=null) doc.toPlainText(22000)+"\n\n--- 中文译文（Google 翻译）---\n\n"+translatedDoc!!.toPlainText(22000)
+                                else doc.toPlainText()
+                                onCollect(Record(
+                                    owner="",kind="资料",title=paper.title,group="文献",
+                                    source=paper.link,tags=tags,
+                                    notes=if(header.isNotBlank()) header+"\n\n"+body else body
+                                ))
+                            },
+                            enabled=!alreadySaved,
+                            modifier=Modifier.weight(1f),
+                            shape=RoundedCornerShape(12.dp)
+                        ){Text(if(alreadySaved)"已收藏到知识库" else "收藏全文")}
+                    }
+                }
+            }
+        }
+    }
+
+    if(snippetText!=null && onCollect!=null){
+        AlertDialog(
+            onDismissRequest={if(!snippetBusy)snippetText=null},
+            title={Text("加入关键知识点到知识库")},
+            text={
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Field("标题",snippetTitle){snippetTitle=it}
+                    Choices(bookGroups,snippetGroup){snippetGroup=it}
+                    Field("标签",snippetTags){snippetTags=it}
+                    Label("选中原文：",12,Muted)
+                    SelectionContainer{Label(snippetText!!.take(1200),13,Ink)}
+                    if(snippetZh.isNotBlank()){
+                        Label("中文译文：",12,Teal,true)
+                        SelectionContainer{Label(snippetZh,13,Ocean)}
+                    }
+                    OutlinedButton(
+                        onClick={
+                            if(!snippetBusy){
+                                snippetBusy=true
+                                scope.launch{
+                                    try{
+                                        snippetZh=translateText(snippetText!!.take(2000))
+                                    }catch(e:CancellationException){throw e}
+                                    catch(e:Exception){Toast.makeText(ctx,explain(e),Toast.LENGTH_SHORT).show()}
+                                    finally{snippetBusy=false}
+                                }
+                            }
+                        },
+                        enabled=!snippetBusy,
+                        shape=RoundedCornerShape(10.dp)
+                    ){Text(if(snippetBusy)"翻译中…" else "Google 翻译这段")}
+                }
+            },
+            confirmButton={
+                TextButton(onClick={
+                    val textBody=buildString{
+                        append(snippetText)
+                        if(snippetZh.isNotBlank()){append("\n\n【中文译文】\n");append(snippetZh)}
+                        append("\n\n来源：${paper.title}")
+                    }
+                    onCollect(Record(
+                        owner="",kind="资料",
+                        title=snippetTitle.ifBlank{paper.title.take(40)},
+                        group=snippetGroup,source=paper.link,
+                        tags=snippetTags,notes=textBody
+                    ))
+                    snippetText=null
+                },enabled=!snippetBusy){Text("保存到知识库")}
+            },
+            dismissButton={TextButton({snippetText=null},enabled=!snippetBusy){Text("取消")}}
+        )
+    }
+}
 
 @Composable
 fun VascularAccessGuideDialog(
@@ -71,13 +405,15 @@ fun VascularAccessGuideDialog(
 fun LiteratureSearchDialog(
     title:String,
     initialQuery:String,
-    onDismiss:()->Unit
+    onDismiss:()->Unit,
+    onCollect:((Record)->Unit)?=null
 ){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var query by remember(initialQuery){mutableStateOf(initialQuery)}
     var oaOnly by remember{mutableStateOf(true)}
     var results by remember{mutableStateOf(emptyList<PaperEntry>())}
+    var translatedTitles by remember{mutableStateOf(emptyMap<String,String>())}
     var status by remember{mutableStateOf("")}
     var job by remember{mutableStateOf<Job?>(null)}
     var activePaper by remember{mutableStateOf<PaperEntry?>(null)}
@@ -90,6 +426,7 @@ fun LiteratureSearchDialog(
         if(query.isBlank()||job!=null)return
         status=""
         results=emptyList()
+        translatedTitles=emptyMap()
         job=scope.launch{
             try{
                 val list=papers(query,oaOnly)
@@ -120,13 +457,32 @@ fun LiteratureSearchDialog(
                 ){
                     CardArea{
                         Field("英文检索词",query){query=it}
-                        FilterChip(
-                            selected=oaOnly,
-                            onClick={if(job==null)oaOnly=!oaOnly},
-                            label={Text(if(oaOnly)"仅看免费全文（OA）" else "全部文献")},
-                            shape=RoundedCornerShape(14.dp),
-                            colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Teal,selectedLabelColor=White)
-                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            FilterChip(
+                                selected=oaOnly,
+                                onClick={if(job==null)oaOnly=!oaOnly},
+                                label={Text(if(oaOnly)"仅看免费全文（OA）" else "全部文献")},
+                                shape=RoundedCornerShape(14.dp),
+                                colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Teal,selectedLabelColor=White)
+                            )
+                            if(results.isNotEmpty()&&job==null){
+                                OutlinedButton(
+                                    onClick={
+                                        job=scope.launch{
+                                            try{
+                                                status="正在翻译全部标题…"
+                                                translatedTitles=translateTitles(results)
+                                                status="标题已翻译（Google 翻译）"
+                                            }catch(e:CancellationException){throw e}
+                                            catch(e:Exception){status=explain(e)}
+                                            finally{job=null}
+                                        }
+                                    },
+                                    shape=RoundedCornerShape(14.dp),
+                                    contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)
+                                ){Text("翻译全部标题")}
+                            }
+                        }
                         if(job==null) ButtonBar("检索 Europe PMC",Icons.Outlined.Search){runSearch()}
                         else{
                             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -135,16 +491,18 @@ fun LiteratureSearchDialog(
                         if(status.isNotBlank()) Label(status,13,Ocean)
                     }
                     results.forEach{item->
+                        val titleZh=translatedTitles[item.link]
                         CardArea{
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 Pill(item.badge)
                                 if(item.canReadFullText) Pill("开放全文",Teal)
                             }
                             SelectionContainer{Label(item.title,15,Ink,true)}
+                            if(!titleZh.isNullOrBlank()) SelectionContainer{Label(titleZh,14,Ocean,true)}
                             val meta=listOf(item.authors,item.journal,item.date).filter{it.isNotBlank()}.joinToString(" · ")
                             if(meta.isNotBlank()) Label(meta,12,Muted,lines=2)
                             if(item.abstractText.isNotBlank()) Label(item.abstractText,13,Ink,lines=4)
-                            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(item.canReadFullText) TextButton(onClick={
                                     if(job==null)job=scope.launch{
                                         try{
@@ -154,9 +512,19 @@ fun LiteratureSearchDialog(
                                         catch(e:Exception){status=explain(e)}
                                         finally{job=null}
                                     }
-                                },enabled=job==null){Text("阅读原文")}
-                                if(item.pdfUrl.isNotBlank()) TextButton({openUrl(item.pdfUrl)}){Text("PDF")}
-                                TextButton({openUrl(item.link)}){Text("网页")}
+                                },enabled=job==null,contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("阅读原文")}
+                                TextButton(onClick={
+                                    if(job==null)job=scope.launch{
+                                        try{
+                                            val zh=translateText(item.title)
+                                            translatedTitles=translatedTitles+(item.link to zh)
+                                        }catch(e:CancellationException){throw e}
+                                        catch(e:Exception){status=explain(e)}
+                                        finally{job=null}
+                                    }
+                                },enabled=job==null,contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text(if(titleZh.isNullOrBlank())"翻译" else "重译")}
+                                if(item.pdfUrl.isNotBlank()) TextButton({openUrl(item.pdfUrl)},contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("PDF")}
+                                TextButton({openUrl(item.link)},contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("网页")}
                             }
                         }
                     }
@@ -165,36 +533,12 @@ fun LiteratureSearchDialog(
         }
     }
     if(activePaper!=null && activeFullText!=null){
-        val paper=activePaper!!
-        val doc=activeFullText!!
-        Dialog(onDismissRequest={activePaper=null;activeFullText=null},properties=DialogProperties(usePlatformDefaultWidth=false)){
-            Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-                Column(Modifier.fillMaxSize()){
-                    Row(
-                        Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
-                        verticalAlignment=Alignment.CenterVertically
-                    ){
-                        IconButton({activePaper=null;activeFullText=null}){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
-                        Label(paper.badge+" · 全文",16,Ink,true,Modifier.weight(1f),lines=1)
-                        if(paper.pdfUrl.isNotBlank()) TextButton({openUrl(paper.pdfUrl)}){Text("PDF")}
-                        TextButton({openUrl(paper.link)}){Text("网页")}
-                    }
-                    HorizontalDivider(color=Edge)
-                    SelectionContainer(Modifier.weight(1f).fillMaxWidth()){
-                        Column(
-                            Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
-                            verticalArrangement=Arrangement.spacedBy(12.dp)
-                        ){
-                            Label(doc.title.ifBlank{paper.title},19,Ink,true)
-                            doc.sections.forEach{sec->
-                                if(sec.heading.isNotBlank()){Spacer(Modifier.height(4.dp));Label(sec.heading,16,Ocean,true)}
-                                sec.paragraphs.forEach{para->Label(para,15,Ink)}
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        PaperReaderDialog(
+            paper=activePaper!!,
+            doc=activeFullText!!,
+            onDismiss={activePaper=null;activeFullText=null},
+            onCollect=onCollect
+        )
     }
 }
 
@@ -205,7 +549,8 @@ fun DrugReferenceDialog(
     initialQuery:String="",
     onDismiss:()->Unit,
     onApply:(DrugInfo)->Unit,
-    onApplyTitle:(String)->Unit
+    onApplyTitle:(String)->Unit,
+    onCollect:((Record)->Unit)?=null
 ){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -218,6 +563,7 @@ fun DrugReferenceDialog(
     var onlineMode by remember{mutableStateOf("FDA 说明书")}
     var labels by remember{mutableStateOf(emptyList<DrugLabelEntry>())}
     var papersList by remember{mutableStateOf(emptyList<PaperEntry>())}
+    var translatedTitles by remember{mutableStateOf(emptyMap<String,String>())}
     var status by remember{mutableStateOf("")}
     var job by remember{mutableStateOf<Job?>(null)}
     var expandedLabel by remember{mutableStateOf<String?>(null)}
@@ -235,6 +581,7 @@ fun DrugReferenceDialog(
         status=""
         labels=emptyList()
         papersList=emptyList()
+        translatedTitles=emptyMap()
         job=scope.launch{
             try{
                 if(mode=="FDA 说明书"){
@@ -338,14 +685,16 @@ fun DrugReferenceDialog(
                             }
                         }else{
                             papersList.forEach{item->
+                                val titleZh=translatedTitles[item.link]
                                 CardArea{
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         Pill(item.badge)
                                         if(item.canReadFullText) Pill("开放全文",Teal)
                                     }
                                     SelectionContainer{Label(item.title,15,Ink,true)}
+                                    if(!titleZh.isNullOrBlank()) SelectionContainer{Label(titleZh,14,Ocean,true)}
                                     if(item.abstractText.isNotBlank()) Label(item.abstractText,13,Ink,lines=4)
-                                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                                         if(item.canReadFullText) TextButton(onClick={
                                             if(job==null)job=scope.launch{
                                                 try{
@@ -355,9 +704,19 @@ fun DrugReferenceDialog(
                                                 catch(e:Exception){status=explain(e)}
                                                 finally{job=null}
                                             }
-                                        },enabled=job==null){Text("阅读原文")}
-                                        if(item.pdfUrl.isNotBlank()) TextButton({openUrl(item.pdfUrl)}){Text("PDF")}
-                                        TextButton({openUrl(item.link)}){Text("网页")}
+                                        },enabled=job==null,contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("阅读原文")}
+                                        TextButton(onClick={
+                                            if(job==null)job=scope.launch{
+                                                try{
+                                                    val zh=translateText(item.title)
+                                                    translatedTitles=translatedTitles+(item.link to zh)
+                                                }catch(e:CancellationException){throw e}
+                                                catch(e:Exception){status=explain(e)}
+                                                finally{job=null}
+                                            }
+                                        },enabled=job==null,contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text(if(titleZh.isNullOrBlank())"翻译" else "重译")}
+                                        if(item.pdfUrl.isNotBlank()) TextButton({openUrl(item.pdfUrl)},contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("PDF")}
+                                        TextButton({openUrl(item.link)},contentPadding=PaddingValues(horizontal=8.dp,vertical=2.dp)){Text("网页")}
                                     }
                                 }
                             }
@@ -368,35 +727,11 @@ fun DrugReferenceDialog(
         }
     }
     if(activePaper!=null && activeFullText!=null){
-        val paper=activePaper!!
-        val doc=activeFullText!!
-        Dialog(onDismissRequest={activePaper=null;activeFullText=null},properties=DialogProperties(usePlatformDefaultWidth=false)){
-            Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-                Column(Modifier.fillMaxSize()){
-                    Row(
-                        Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
-                        verticalAlignment=Alignment.CenterVertically
-                    ){
-                        IconButton({activePaper=null;activeFullText=null}){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
-                        Label(paper.badge+" · 全文",16,Ink,true,Modifier.weight(1f),lines=1)
-                        if(paper.pdfUrl.isNotBlank()) TextButton({openUrl(paper.pdfUrl)}){Text("PDF")}
-                        TextButton({openUrl(paper.link)}){Text("网页")}
-                    }
-                    HorizontalDivider(color=Edge)
-                    SelectionContainer(Modifier.weight(1f).fillMaxWidth()){
-                        Column(
-                            Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
-                            verticalArrangement=Arrangement.spacedBy(12.dp)
-                        ){
-                            Label(doc.title.ifBlank{paper.title},19,Ink,true)
-                            doc.sections.forEach{sec->
-                                if(sec.heading.isNotBlank()){Spacer(Modifier.height(4.dp));Label(sec.heading,16,Ocean,true)}
-                                sec.paragraphs.forEach{para->Label(para,15,Ink)}
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        PaperReaderDialog(
+            paper=activePaper!!,
+            doc=activeFullText!!,
+            onDismiss={activePaper=null;activeFullText=null},
+            onCollect=onCollect
+        )
     }
 }

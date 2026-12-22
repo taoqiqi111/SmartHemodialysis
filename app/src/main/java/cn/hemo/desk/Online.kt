@@ -342,6 +342,131 @@ suspend fun searchDrugLabels(query:String):List<DrugLabelEntry>{
         if(e.message?.startsWith("HTTP 404")==true) emptyList() else throw e
     }
 }
+
+fun parseGoogleTranslate(raw:String):String{
+    val root=Json.parseToJsonElement(raw).jsonArray
+    val sentences=root.firstOrNull()?.jsonArray?:throw OnlineError("翻译返回格式异常")
+    val result=buildString{
+        sentences.forEach{el->
+            val part=el.jsonArray.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+            append(part)
+        }
+    }.trim()
+    if(result.isBlank()) throw OnlineError("未获取到有效译文")
+    return result
+}
+
+private suspend fun googleTranslatePost(text:String,sourceLang:String="auto",targetLang:String="zh-CN"):String=withContext(Dispatchers.IO){
+    val trimmed=text.trim()
+    if(trimmed.isEmpty()) return@withContext ""
+    val body="q="+URLEncoder.encode(trimmed,"UTF-8")
+    val url="https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sourceLang&tl=$targetLang&dt=t"
+    val c=URI(url).toURL().openConnection() as HttpURLConnection
+    try{
+        c.connectTimeout=15000
+        c.readTimeout=45000
+        c.instanceFollowRedirects=false
+        c.useCaches=false
+        c.doOutput=true
+        c.requestMethod="POST"
+        c.setRequestProperty("Accept","application/json")
+        c.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=utf-8")
+        c.setRequestProperty("User-Agent","Mozilla/5.0")
+        c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}
+        val status=c.responseCode
+        if(status !in 200..299) throw OnlineError("Google 翻译暂不可用（HTTP $status），请检查网络")
+        val bytes=ByteArrayOutputStream()
+        c.inputStream.use{input->
+            val buf=ByteArray(8192)
+            while(true){
+                ensureActive()
+                val n=input.read(buf)
+                if(n<0) break
+                if(bytes.size()+n>2_000_000) throw OnlineError("译文响应过大")
+                bytes.write(buf,0,n)
+            }
+        }
+        val raw=bytes.toString("UTF-8")
+        if(!raw.trimStart().startsWith("[")) throw OnlineError("Google 翻译暂不可达或触发验证，请稍后重试")
+        parseGoogleTranslate(raw)
+    }catch(e:OnlineError){
+        throw e
+    }catch(e:CancellationException){
+        throw e
+    }catch(e:Exception){
+        throw OnlineError("Google 翻译连接失败：${explain(e)}")
+    }finally{
+        c.disconnect()
+    }
+}
+
+suspend fun translateText(text:String):String{
+    val clean=text.trim()
+    if(clean.isEmpty()) return ""
+    if(clean.length<=1800) return googleTranslatePost(clean)
+    val chunks=mutableListOf<String>()
+    var cur=StringBuilder()
+    clean.split(Regex("\\n+")).forEach{para->
+        if(cur.isNotEmpty()&&cur.length+para.length+2>1800){
+            chunks+=cur.toString()
+            cur=StringBuilder()
+        }
+        if(cur.isNotEmpty()) cur.append("\n\n")
+        if(para.length>1800){
+            var idx=0
+            while(idx<para.length){
+                val end=(idx+1800).coerceAtMost(para.length)
+                chunks+=para.substring(idx,end)
+                idx=end
+            }
+        }else{
+            cur.append(para)
+        }
+    }
+    if(cur.isNotEmpty()) chunks+=cur.toString()
+    return chunks.map{chunk->
+        ensureActive()
+        googleTranslatePost(chunk)
+    }.joinToString("\n\n")
+}
+
+suspend fun translateTitles(entries:List<PaperEntry>):Map<String,String>{
+    if(entries.isEmpty()) return emptyMap()
+    val joined=entries.joinToString("\n"){it.title.replace("\n"," ").trim()}
+    val translated=googleTranslatePost(joined)
+    val lines=translated.lines().map{it.trim()}.filter{it.isNotEmpty()}
+    if(lines.size==entries.size){
+        return entries.mapIndexed{i,e->e.link to lines[i]}.toMap()
+    }
+    val out=mutableMapOf<String,String>()
+    entries.forEach{e->
+        ensureActive()
+        out[e.link]=googleTranslatePost(e.title)
+    }
+    return out
+}
+
+suspend fun translateFullText(
+    doc:PaperFullText,
+    onProgress:(String)->Unit={}
+):PaperFullText{
+    val titleZh=if(doc.title.isNotBlank()){
+        onProgress("正在翻译标题…")
+        googleTranslatePost(doc.title)
+    } else ""
+    val translatedSections=mutableListOf<PaperSection>()
+    val total=doc.sections.size
+    doc.sections.forEachIndexed{i,sec->
+        ensureActive()
+        onProgress("正在翻译章节 ${i+1} / $total")
+        val headingZh=if(sec.heading.isNotBlank()) googleTranslatePost(sec.heading) else ""
+        val parasJoined=sec.paragraphs.joinToString("\n\n")
+        val parasZh=if(parasJoined.isBlank()) emptyList()
+        else translateText(parasJoined).split(Regex("\\n\\s*\\n")).map{it.trim()}.filter{it.isNotEmpty()}
+        translatedSections+=PaperSection(headingZh,parasZh)
+    }
+    return PaperFullText(titleZh,translatedSections)
+}
 fun Channel.headers():Map<String,String>{
     if(key.isBlank()||key.any{it.code !in 33..126})throw OnlineError("请填写有效的 API Key")
     return when(protocol){

@@ -22,7 +22,7 @@ import java.io.File
 val kinds=listOf("化验","用药","复查","症状","透析")
 val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
 val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","笔记")
-@Composable fun PatientForm(p:Patient?,save:(Patient)->Unit){
+@Composable fun PatientForm(p:Patient?,collect:((Record)->Unit)?=null,save:(Patient)->Unit){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var draft by remember(p?.id){mutableStateOf(p?:Patient(code="HD-"+uid().take(8).uppercase(),name=""))}
@@ -152,7 +152,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     if(accessLitQuery!=null) LiteratureSearchDialog(
         title="血管通路文献（Europe PMC）",
         initialQuery=accessLitQuery!!,
-        onDismiss={accessLitQuery=null}
+        onDismiss={accessLitQuery=null},
+        onCollect=collect
     )
     CardArea{
         Label("实际透析频率",18,bold=true)
@@ -184,6 +185,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
 @Composable fun RecordForm(
     kind:String,owner:String,existing:Record?,mode:String,sharedText:String,sharedUri:Uri?,
     patientRecords:List<Record> = emptyList(),
+    collect:((Record)->Unit)?=null,
     submit:(Record,Map<String,ByteArray>,List<Record>)->Unit
 ){
     val ctx=LocalContext.current
@@ -335,7 +337,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             LiteratureSearchDialog(
                 title="症状鉴别与文献（Europe PMC）",
                 initialQuery=symptomLitQuery!!,
-                onDismiss={symptomLitQuery=null}
+                onDismiss={symptomLitQuery=null},
+                onCollect=collect
             )
         }
         if(drugDialogTab!=null){
@@ -346,7 +349,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 initialQuery=matchedEn,
                 onDismiss={drugDialogTab=null},
                 onApply={d->r=r.copy(title=d.name,group=d.group,notes=d.presetNotes)},
-                onApplyTitle={t->r=r.copy(title=t)}
+                onApplyTitle={t->r=r.copy(title=t)},
+                onCollect=collect
             )
         }
         Field(when(kind){"用药"->"用量、频次、时间与途径（仅模拟）";"资料"->"原文 / 摘录";"透析"->"时长、体重、超滤量与血压";"症状"->"发作时间、表现与经过";else->"备注"},r.notes,true){r=r.copy(notes=it)}

@@ -111,6 +111,7 @@ private class RequestState(private val scope:CoroutineScope){
     var oaOnly by remember{mutableStateOf(true)}
     var question by remember{mutableStateOf("")}
     var results by remember{mutableStateOf(emptyList<PaperEntry>())}
+    var translatedTitles by remember{mutableStateOf(emptyMap<String,String>())}
     var activePaper by remember{mutableStateOf<PaperEntry?>(null)}
     var activeFullText by remember{mutableStateOf<PaperFullText?>(null)}
     var response by remember{mutableStateOf("")}
@@ -159,14 +160,31 @@ private class RequestState(private val scope:CoroutineScope){
             if(ready)ButtonBar("检索 Europe PMC",Icons.Outlined.Search){
                 if(query.isBlank())req.message="请填写检索词" else req.run{
                     results=emptyList()
+                    translatedTitles=emptyMap()
                     results=papers(query,oaOnly)
                     val oaCount=results.count{it.canReadFullText}
                     req.message=if(results.isEmpty())"暂无匹配结果" else "已获取 ${results.size} 条文献，其中 $oaCount 篇可直接阅读原文"
                 }
             }
+            if(results.isNotEmpty()&&ready){
+                OutlinedButton(
+                    onClick={req.run{
+                        req.message="正在调用 Google 翻译全部标题…"
+                        translatedTitles=translateTitles(results)
+                        req.message="已翻译 ${translatedTitles.size} 条标题（Google 翻译）"
+                    }},
+                    shape=RoundedCornerShape(12.dp),
+                    contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp)
+                ){
+                    Icon(Icons.Outlined.Translate,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("翻译全部标题")
+                }
+            }
             req.StatusView()
         }
         results.forEach{item->
+            val titleZh=translatedTitles[item.link]
             CardArea{
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
                     Pill(item.badge)
@@ -174,13 +192,16 @@ private class RequestState(private val scope:CoroutineScope){
                     else if(item.pdfUrl.isNotBlank()) Pill("可看 PDF",Ocean)
                 }
                 SelectionContainer{Label(item.title,16,bold=true)}
+                if(!titleZh.isNullOrBlank()){
+                    SelectionContainer{Label(titleZh,15,Ocean,true)}
+                }
                 val meta=listOf(item.authors,item.journal,item.date).filter{it.isNotBlank()}.joinToString("  ·  ")
                 if(meta.isNotBlank()) Label(meta,13,Muted,lines=2)
                 if(item.abstractText.isNotBlank()){
                     SelectionContainer{Label(item.abstractText,14,Ink,lines=4)}
                 }
                 val saved=d.records.any{it.kind=="资料" && it.source==item.link}
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                     if(item.canReadFullText){
                         TextButton(onClick={
                             if(ready)req.run{
@@ -188,72 +209,32 @@ private class RequestState(private val scope:CoroutineScope){
                                 activePaper=item
                                 activeFullText=doc
                             }
-                        },enabled=ready){Text("阅读原文")}
+                        },enabled=ready,contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Text("阅读原文")}
                     }
+                    TextButton(onClick={
+                        if(ready)req.run{
+                            val zh=translateText(item.title)
+                            translatedTitles=translatedTitles+(item.link to zh)
+                            req.message="标题已翻译"
+                        }
+                    },enabled=ready,contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Text(if(titleZh.isNullOrBlank())"翻译" else "重译")}
                     if(item.pdfUrl.isNotBlank()){
-                        TextButton({openUrl(item.pdfUrl)}){Text("打开 PDF")}
+                        TextButton({openUrl(item.pdfUrl)},contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Text("PDF")}
                     }
-                    TextButton({openUrl(item.link)}){Text("打开网页")}
-                    TextButton(onClick={collect(buildRecord(item))},enabled=!saved){Text(if(saved)"已收藏" else "收藏摘要")}
+                    TextButton({openUrl(item.link)},contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Text("网页")}
+                    TextButton(onClick={collect(buildRecord(item))},enabled=!saved,contentPadding=PaddingValues(horizontal=6.dp,vertical=2.dp)){Text(if(saved)"已收藏" else "收藏")}
                 }
             }
         }
         if(activePaper!=null && activeFullText!=null){
             val paper=activePaper!!
-            val doc=activeFullText!!
-            val saved=d.records.any{it.kind=="资料" && it.source==paper.link}
-            Dialog(
-                onDismissRequest={activePaper=null;activeFullText=null},
-                properties=DialogProperties(usePlatformDefaultWidth=false)
-            ){
-                Surface(Modifier.fillMaxSize().padding(top=16.dp),color=Paper){
-                    Column(Modifier.fillMaxSize()){
-                        Row(
-                            Modifier.fillMaxWidth().background(White).padding(horizontal=8.dp,vertical=8.dp),
-                            verticalAlignment=Alignment.CenterVertically
-                        ){
-                            IconButton({activePaper=null;activeFullText=null}){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
-                            Label(paper.badge+" · 全文阅读",16,Ink,true,Modifier.weight(1f),lines=1)
-                            if(paper.pdfUrl.isNotBlank()) TextButton({openUrl(paper.pdfUrl)}){Text("PDF")}
-                            TextButton({openUrl(paper.link)}){Text("网页")}
-                        }
-                        HorizontalDivider(color=Edge)
-                        SelectionContainer(Modifier.weight(1f).fillMaxWidth()){
-                            Column(
-                                Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
-                                verticalArrangement=Arrangement.spacedBy(12.dp)
-                            ){
-                                Label(doc.title.ifBlank{paper.title},20,Ink,true)
-                                val meta=listOf(paper.authors,paper.journal,paper.date).filter{it.isNotBlank()}.joinToString(" · ")
-                                if(meta.isNotBlank()) Label(meta,13,Muted)
-                                doc.sections.forEach{sec->
-                                    if(sec.heading.isNotBlank()){
-                                        Spacer(Modifier.height(4.dp))
-                                        Label(sec.heading,17,Ocean,true)
-                                    }
-                                    sec.paragraphs.forEach{para->
-                                        Label(para,15,Ink)
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Label("来源：Europe PMC（${paper.pmcid}）· 图表与参考文献请点右上角网页或 PDF 查看",12,Muted)
-                            }
-                        }
-                        HorizontalDivider(color=Edge)
-                        Row(
-                            Modifier.fillMaxWidth().background(White).padding(horizontal=16.dp,vertical=10.dp),
-                            horizontalArrangement=Arrangement.spacedBy(10.dp)
-                        ){
-                            Button(
-                                onClick={collect(buildRecord(paper,doc))},
-                                enabled=!saved,
-                                modifier=Modifier.weight(1f),
-                                shape=RoundedCornerShape(12.dp)
-                            ){Text(if(saved)"已收藏到知识库" else "收藏全文到知识库")}
-                        }
-                    }
-                }
-            }
+            PaperReaderDialog(
+                paper=paper,
+                doc=activeFullText!!,
+                alreadySaved=d.records.any{it.kind=="资料" && it.source==paper.link},
+                onDismiss={activePaper=null;activeFullText=null},
+                onCollect=collect
+            )
         }
     }else{
         CardArea{
