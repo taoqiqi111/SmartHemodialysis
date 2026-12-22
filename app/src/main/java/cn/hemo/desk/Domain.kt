@@ -29,7 +29,7 @@ fun today() = LocalDate.now().toString()
 @Serializable data class Record(
     val id:String=uid(),val owner:String,val kind:String,val title:String,val date:String= today(),
     val notes:String="",val group:String="",val rows:List<ResultRow> = emptyList(),
-    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan()
+    val photo:String="",val done:Boolean=false,val source:String="",val tags:String="",val labMetadata:LabMetadata=LabMetadata(),val documentInfo:DocumentInfo=DocumentInfo(),val medication:MedicationPlan=MedicationPlan(),val treatmentPrescription:TreatmentPrescription?=null,val treatmentSession:TreatmentSession?=null,val accessEvent:AccessEvent?=null,val followup:FollowupLink?=null,val education:EducationEntry?=null
 )
 @Serializable data class Desk(val people:List<Patient> = emptyList(),val records:List<Record> = emptyList(),val connections:Map<String,Channel> = emptyMap(),val activeChannel:String="硅基流动",val studyRoutes:Map<String,StudyRoute> = emptyMap(),val drugMappings:List<DrugComposition> = emptyList(),val clinicalTurns:List<ClinicalTurn> = emptyList()) {
     fun forPerson(id:String)=records.filter{it.owner==id && it.kind!="资料"}.sortedByDescending{it.date}
@@ -51,6 +51,7 @@ fun today() = LocalDate.now().toString()
             require(r.rows.distinctBy{it.key}.size==r.rows.size){"存在同名项目，请补充标本或检测方法区分"}
             require(records.none{it.id!=r.id && it.owner==r.owner && it.date==r.date && it.group==r.group && it.rows==r.rows}){"相同化验已保存，请核对日期与阶段"}
         }
+        validateCareRecord(r,records)
         return copy(records=listOf(r)+records.filterNot{it.id==r.id})
     }
 }

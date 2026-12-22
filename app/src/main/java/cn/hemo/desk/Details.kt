@@ -68,6 +68,12 @@ import androidx.compose.ui.unit.*
     val list=all.filter{it.kind==tab||tab=="时间轴"}
     if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
     if(tab=="化验")Comparison(list,open)
+    if(tab=="透析"){
+        val sessions=list.filter{it.treatmentSession!=null}
+        Label("结构化治疗记录 "+sessions.size+" 条；以下为最近10次",13,Muted)
+        sessions.take(10).forEach{r->CardArea{Label(r.date,15,Ink,true);SessionMathView(r.treatmentSession!!);TextButton({open(r)}){Text("查看分时记录")}}}
+    }
+    if(tab=="通路")list.groupBy{it.accessEvent?.accessId?:"旧记录"}.forEach{(id,events)->Label("通路 "+id+" · "+events.size+" 次事件",13,Ocean)}
     if(tab=="用药"){
         ButtonBar("智能选药与联合用药审核",Icons.Outlined.Medication){add("智能用药审核")}
         if(list.isNotEmpty()){
@@ -154,6 +160,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
         }
+        CareRecordSummary(r,vm.data?.forPerson(r.owner).orEmpty())
         if(r.kind=="用药")Label(medicationSummary(r),16) else if(r.notes.isNotBlank())androidx.compose.foundation.text.selection.SelectionContainer{Label(r.notes,16)}
         if(r.kind=="资料"){
             Label(r.source,13,Muted)
@@ -176,6 +183,6 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}
         bytes?.let{Picture(it)}
     }
-    if(r.kind=="复查"||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
+    if((r.kind=="复查"&&r.followup==null)||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
     OutlinedButton(edit,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("编辑记录")}
 }

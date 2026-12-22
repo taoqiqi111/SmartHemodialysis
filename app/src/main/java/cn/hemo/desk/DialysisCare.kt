@@ -1,0 +1,109 @@
+package cn.hemo.desk
+
+import kotlinx.serialization.Serializable
+import java.time.LocalDate
+import java.time.LocalTime
+
+@Serializable data class TreatmentPrescription(
+    val modality:String="",val minutes:String="",val bloodFlow:String="",val dialysateFlow:String="",
+    val dialyzer:String="",val access:String="",val sodium:String="",val potassium:String="",val calcium:String="",
+    val bicarbonate:String="",val temperature:String="",val targetWeight:String="",val plannedUfMl:String="",
+    val replacementL:String="",val anticoagulant:String="",val anticoagulantDose:String="",val changeReason:String=""
+)
+@Serializable data class VitalPoint(val minute:String="",val sbp:String="",val dbp:String="",val pulse:String="",val symptoms:String="",val intervention:String="",val response:String="")
+@Serializable data class TreatmentSession(
+    val prescriptionId:String="",val prescription:TreatmentPrescription=TreatmentPrescription(),
+    val startTime:String="",val actualMinutes:String="",val preKg:String="",val postKg:String="",val machineUfMl:String="",
+    val actualBloodFlow:String="",val actualAnticoagulation:String="",val replacementL:String="",
+    val endedEarly:Boolean=false,val endReason:String="",val vitals:List<VitalPoint> = emptyList()
+)
+@Serializable data class AccessEvent(
+    val accessId:String="",val type:String="",val side:String="",val site:String="",val event:String="",
+    val thrill:String="",val bruit:String="",val skin:String="",val puncture:String="",val arterialPressure:String="",
+    val venousPressure:String="",val ultrasound:String="",val intervention:String="",val outcome:String="",val nextReview:String=""
+)
+@Serializable data class FollowupLink(
+    val baselineId:String="",val resultId:String="",val reviewedOn:String="",val outcome:String="",val rescheduleReason:String=""
+)
+@Serializable data class EducationEntry(
+    val topic:String="",val adherence:String="",val barriers:String="",val agreedPlan:String="",val teachBack:String="",val nextReview:String=""
+)
+private fun number(s:String)=s.trim().toDoubleOrNull()?.takeIf{it.isFinite()}
+private fun optionalNumber(s:String,label:String,positive:Boolean=false){
+    require(s.isBlank()||number(s)?.let{if(positive)it>0 else it>=0}==true){label+"必须为有效"+if(positive)"正数" else "非负数"}
+}
+private fun optionalDate(s:String){require(s.isBlank()||runCatching{LocalDate.parse(s)}.isSuccess){"日期格式应为 yyyy-MM-dd"}}
+fun validatePrescription(p:TreatmentPrescription){
+    listOf("计划时长" to p.minutes,"血流量" to p.bloodFlow,"透析液流量" to p.dialysateFlow,"目标体重" to p.targetWeight).forEach{(k,v)->optionalNumber(v,k,true)}
+    listOf("钠" to p.sodium,"钾" to p.potassium,"钙" to p.calcium,"碳酸氢盐" to p.bicarbonate,"温度" to p.temperature,"计划超滤" to p.plannedUfMl,"置换液" to p.replacementL).forEach{(k,v)->optionalNumber(v,k)}
+}
+fun validateSession(s:TreatmentSession){
+    validatePrescription(s.prescription)
+    require(s.startTime.isBlank()||runCatching{LocalTime.parse(s.startTime)}.isSuccess){"开始时间格式 HH:mm"}
+    listOf("实际时长" to s.actualMinutes,"透析前体重" to s.preKg,"透析后体重" to s.postKg,"实际血流量" to s.actualBloodFlow).forEach{(k,v)->optionalNumber(v,k,true)}
+    optionalNumber(s.machineUfMl,"机器超滤量");optionalNumber(s.replacementL,"实际置换液")
+    require(!s.endedEarly||s.endReason.isNotBlank()){"请填写提前结束原因"}
+    require(s.vitals.size<=96){"最多96个监测时间点"}
+    val duration=number(s.actualMinutes)
+    val seen=mutableSetOf<Int>()
+    s.vitals.forEach{v->
+        val minute=v.minute.toIntOrNull()
+        require(minute!=null&&minute>=0&&seen.add(minute)&&(duration==null||minute<=duration)){"生命体征分钟数重复、无效或超出实际治疗时长"}
+        optionalNumber(v.sbp,"收缩压",true);optionalNumber(v.dbp,"舒张压",true);optionalNumber(v.pulse,"脉搏",true)
+        val sbp=number(v.sbp);val dbp=number(v.dbp)
+        require(sbp==null||dbp==null||sbp>=dbp){"收缩压低于舒张压，请核对录入"}
+    }
+}
+data class SessionMath(val weightLossKg:Double?,val weightBasedUfr:Double?,val machineUfr:Double?)
+fun sessionMath(s:TreatmentSession):SessionMath{
+    val pre=number(s.preKg)?.takeIf{it>0};val post=number(s.postKg)?.takeIf{it>0}
+    val hours=number(s.actualMinutes)?.takeIf{it>0}?.div(60)
+    val loss=if(pre!=null&&post!=null)pre-post else null
+    val weight=if(loss!=null&&loss>=0&&hours!=null&&post!=null)(loss*1000/hours/post).takeIf{it.isFinite()} else null
+    val machine=if(post!=null&&hours!=null)number(s.machineUfMl)?.takeIf{it>=0}?.let{(it/hours/post).takeIf{n->n.isFinite()}} else null
+    return SessionMath(loss,weight,machine)
+}
+fun eligibleFollowupLabs(records:List<Record>,owner:String)=records.filter{it.owner==owner&&it.kind=="化验"&&it.labMetadata.verified&&it.rows.isNotEmpty()}.sortedByDescending{it.date}
+data class FollowupDelta(val name:String,val before:String,val after:String,val delta:String)
+fun followupDeltas(before:Record?,after:Record?):List<FollowupDelta>{
+    if(before==null||after==null||before.owner!=after.owner||before.kind!="化验"||after.kind!="化验"||
+        !before.labMetadata.verified||!after.labMetadata.verified||before.date>=after.date)return emptyList()
+    if(before.group.isBlank()||before.group=="未标明"||before.group!=after.group)return emptyList()
+    val a=before.labMetadata;val b=after.labMetadata
+    if(a.specimen.isBlank()||a.method.isBlank()||a.specimen!=b.specimen||a.method!=b.method)return emptyList()
+    return before.rows.mapNotNull{x->
+        val y=after.rows.singleOrNull{it.key==x.key&&it.unit==x.unit}?:return@mapNotNull null
+        val v=number(x.value)?:return@mapNotNull null
+        val w=number(y.value)?:return@mapNotNull null
+        val diff=(w-v).takeIf{it.isFinite()}?:return@mapNotNull null
+        FollowupDelta(x.key,x.value+" "+x.unit,y.value+" "+y.unit,java.math.BigDecimal.valueOf(diff).setScale(6,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+" "+x.unit)
+    }
+}
+fun validateCareRecord(r:Record,records:List<Record>){
+    r.treatmentPrescription?.let{require(r.kind=="透析处方");validatePrescription(it)}
+    r.treatmentSession?.let{s->
+        require(r.kind=="透析");validateSession(s)
+        if(s.prescriptionId.isNotBlank())require(records.any{it.id==s.prescriptionId&&it.owner==r.owner&&it.kind=="透析处方"&&it.treatmentPrescription!=null&&it.date<=r.date}){"处方归属或日期不符"}
+    }
+    r.accessEvent?.let{a->require(r.kind=="通路");require(a.accessId.isNotBlank()&&a.type.isNotBlank()&&a.event.isNotBlank()){"请填写通路编号、类型和事件"};optionalDate(a.nextReview)}
+    r.education?.let{e->require(r.kind=="宣教");require(e.topic.isNotBlank()){"请填写宣教主题"};optionalDate(e.nextReview)}
+    r.followup?.let{f->
+        require(r.kind=="复查");optionalDate(f.reviewedOn)
+        val labs=eligibleFollowupLabs(records,r.owner)
+        val before=labs.firstOrNull{it.id==f.baselineId};val after=labs.firstOrNull{it.id==f.resultId}
+        require(f.baselineId.isBlank()||before!=null){"基线化验无效或未核验"}
+        require(f.resultId.isBlank()||after!=null){"复查化验无效或未核验"}
+        require(before==null||after==null||before.date<after.date){"复查化验日期必须晚于基线"}
+        if(r.done)require(f.reviewedOn.isNotBlank()&&f.outcome.isNotBlank()){"完成复查前请填写审核日期与结论"}
+    }
+}
+data class CohortRow(val patient:Patient,val sessions:Int,val access:Int,val pending:Int,val overdue:Int,val unverifiedLabs:Int,val education:Int)
+fun cohortRows(d:Desk,start:String,end:String):List<CohortRow>{
+    val a=LocalDate.parse(start);val b=LocalDate.parse(end);require(a<=b){"开始日期不能晚于结束日期"}
+    return d.people.filterNot{it.archived}.map{p->
+        val records=d.forPerson(p.id);val period=records.filter{it.date>=start&&it.date<=end}
+        val pending=records.filter{it.kind=="复查"&&!it.done}
+        CohortRow(p,period.count{it.kind=="透析"&&it.treatmentSession!=null},period.count{it.kind=="通路"},
+            pending.size,pending.count{it.date<today()},period.count{it.kind=="化验"&&!it.labMetadata.verified},period.count{it.kind=="宣教"})
+    }
+}

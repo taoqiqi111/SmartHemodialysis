@@ -82,6 +82,7 @@ import java.util.Locale
             }
         }
     }
+    ButtonBar("透析质量与随访",Icons.Outlined.EventNote){nav("透析质量与随访")}
     val actions=listOf(
         Triple("相册导入","相册",Icons.Outlined.PhotoLibrary to Ocean),
         Triple("新增用药","用药",Icons.Outlined.Medication to Teal),

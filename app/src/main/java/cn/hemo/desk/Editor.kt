@@ -19,7 +19,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
 import java.io.File
 
-val kinds=listOf("化验","用药","复查","症状","透析")
+val kinds=listOf("化验","用药","复查","症状","透析","透析处方","通路","宣教")
 val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
 val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","笔记")
 @Composable fun PatientForm(p:Patient?,collect:((Record)->Unit)?=null,save:(Patient)->Unit){
@@ -208,9 +208,9 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     val scope=rememberCoroutineScope()
     val lab=kind=="化验"
     val doc=kind=="资料"
-    var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=if(lab)"化验报告" else "",
+    var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=when(kind){"化验"->"化验报告";"透析"->"单次透析记录";"透析处方"->"透析处方记录";"通路"->"血管通路事件";"宣教"->"患者宣教记录";else->""},
         group=when(kind){"化验"->"未标明";"用药"->medGroups.first();"资料"->bookGroups.first();else->""},
-        notes=sharedText.takeIf{doc}.orEmpty()))}
+        notes=sharedText.takeIf{doc}.orEmpty(),treatmentPrescription=if(kind=="透析处方")TreatmentPrescription() else null,treatmentSession=if(kind=="透析")TreatmentSession() else null,accessEvent=if(kind=="通路")AccessEvent() else null,education=if(kind=="宣教")EducationEntry() else null))}
     var input by remember{mutableStateOf(r.rows.joinToString("\n",transform=::labLine))}
     var pages by remember{mutableStateOf(emptyList<Page>())}
     var progress by remember{mutableStateOf("")}
@@ -391,6 +391,11 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     }
                 }
             }
+            "透析处方"->PrescriptionFields(r.treatmentPrescription?:TreatmentPrescription()){r=r.copy(treatmentPrescription=it)}
+            "透析"->SessionFields(r,patientRecords){r=r.copy(treatmentSession=it)}
+            "通路"->AccessFields(r.accessEvent?:AccessEvent()){r=r.copy(accessEvent=it)}
+            "复查"->FollowupFields(r,patientRecords){r=it}
+            "宣教"->EducationFields(r.education?:EducationEntry()){r=r.copy(education=it)}
             "症状"->{
                 Label("常见透析症状快选",13,Muted)
                 Choices(symptomQuickChips,r.title){r=r.copy(title=it)}
@@ -479,6 +484,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             }
             val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.raw}) else r.source)
+            validateCareRecord(out,patientRecords)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
                 require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}

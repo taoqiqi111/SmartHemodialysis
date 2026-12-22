@@ -126,7 +126,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "药品名称映射"->MappingCenter(d.drugMappings){rows->vm.write(d.copy(drugMappings=rows)){notify("药品映射已保存")}}
                     "公共药品数据库"->DrugDatabaseScreen{r->runCatching{d.save(r)}.onSuccess{new->vm.write(new){notify("已收藏待审核标签")}}.onFailure{notify(it.message.orEmpty())}}
                     "记录详情"->if(rec!=null)RecordDetail(vm,rec,{push(rec.kind,rec.owner,rec.id)},{change->
-                        vm.write(d.save(change)){back()}
+                        runCatching{d.save(change)}.onSuccess{vm.write(it){back()}}.onFailure{notify(it.message.orEmpty())}
                     })
                     in kinds,"资料"->RecordForm(s.page,s.pid,rec,s.mode,if(s.mode=="分享")share else "",uri,
                         patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
@@ -145,6 +145,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     }
                     "临床计算器"->CalculatorScreen()
                     "风险筛查"->RiskScreeningScreen(d,::select)
+                    "透析质量与随访"->CareCohort(d,::select)
                     in taskFilters->{
                         var filter by remember{mutableStateOf(s.page)}
                         Choices(taskFilters,filter){filter=it}
