@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
     var confirm by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val channel=d.connections[d.activeChannel]
+    P1PatientPanel(d,p,open)
+    P1RagPanel(d,open,setup)
     CardArea{
         Label("患者临床上下文",18,Ink,true)
         Label("化验 "+c.labs.size+" · 现用药 "+c.meds.size+" · 症状 "+c.symptoms.size+" · 待复查 "+c.rechecks.size,13,Ocean)
@@ -37,7 +39,7 @@ import kotlinx.coroutines.launch
     }
     CardArea{
         Label("本地用药规则复核",17,Ink,true)
-        val alerts=evaluateMedicationSafety(c.records)
+        val alerts=evaluateMedicationSafety(c.records.filter{it.kind!="化验"||it.labMetadata.verified})
         if(alerts.isEmpty())Label("演示规则未命中；未完成全面安全检查。",14,Muted)
         alerts.forEach{a->Label(a.level.label+" · "+a.drug+" · "+a.title,14,Peach,true);Label(a.trigger+"；"+a.advice,13,Muted)}
     }
@@ -49,7 +51,7 @@ import kotlinx.coroutines.launch
             OutlinedButton({q=c.meds.firstOrNull()?.title.orEmpty()}){Text("现用药")}
         }
         ButtonBar("检索原文片段",Icons.Outlined.Search){queried=q.trim()}
-        Label("中英文术语扩展和片段检索，尚未实现向量 RAG。",12,Muted)
+        Label("中英文术语扩展和片段检索；完整公开证据学习入口见上方。",12,Muted)
     }
     if(queried.isNotBlank())EvidenceResults(remember(d.records,queried){findEvidence(d.records,queried)},open)
     CardArea{

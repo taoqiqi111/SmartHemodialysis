@@ -203,7 +203,7 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                     "AI 助手"->OnlinePage(d,vm.onlineSession,{push("接口配置")}){record->vm.write(d.save(record)){notify("已收藏到知识库")}}
                     "接口配置"->ChannelSetup(d){new->vm.write(new){notify("配置已更新");back()}}
                     "任务模型配置"->StudyTasks(d){new->vm.write(new){notify("任务配置已保存")}}
-                    "公开文献语义检索"->PublicRetrieval(d,::open)
+                    "公开文献语义检索"->{P1RagPanel(d,::open,{push("接口配置")});PublicRetrieval(d,::open)}
                     "加密备份"->BackupScreen(vm,d)
                     "OCR 模型"->PaddleOcrSettings()
                     "本机操作记录"->{
