@@ -256,13 +256,13 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var showLabGuide by remember{mutableStateOf(false)}
     var previewPdf by remember{mutableStateOf(false)}
     var audits by remember{mutableStateOf(emptyList<NumberedLabAudit>())}
-    var expectedCount by remember{mutableStateOf("")}
+    var expectedCount by remember{mutableStateOf(r.labMetadata.expectedNumbers[1]?.toString().orEmpty())}
     var identityConfirmed by remember{mutableStateOf(false)}
     var rememberHospitalId by remember{mutableStateOf(false)}
     var partialConfirmed by remember{mutableStateOf(false)}
     var patientSearch by remember{mutableStateOf("")}
     val labPatient=allPatients.find{it.id==r.owner&&!it.archived}
-    LaunchedEffect(r.owner,r.labMetadata,input,expectedCount){identityConfirmed=false;partialConfirmed=false;rememberHospitalId=false}
+    LaunchedEffect(r.owner,r.labMetadata,input,expectedCount,r.date,r.title,r.group){identityConfirmed=false;partialConfirmed=false;rememberHospitalId=false}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
@@ -286,7 +286,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     // Distinct reports should be imported separately; numbering is scoped to each selected page.
                     audits=result.map{numberedLabAudit(it.raw)}
                     expectedCount=if(result.size==1&&audits.first().active)audits.first().expected.toString()else ""
-                    val rows=perPage.flatMapIndexed{i,d->if(audits[i].active)numberedRows(audits[i],i+1)else d.rows}
+                    val rows=perPage.flatMapIndexed{i,d->if(audits[i].active)numberedRows(audits[i],i+1)else d.rows.map{it.copy(reportPage=i+1)}}
                     input=rows.joinToString("\n",transform=::labLine)
                     val guess=guessLabType(raw,rows)
                     val matched=autoLabPatient(meta,allPatients)
@@ -446,6 +446,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it);confirm=false}
                 Label("化验类型（自动建议，可修改）",15,Ink,true)
                 Choices(labReportTypes,r.labMetadata.reportType){r=r.copy(labMetadata=r.labMetadata.copy(reportType=it));confirm=false}
+                if(audits.isEmpty()&&r.labMetadata.expectedNumbers.isNotEmpty()){
+                    Label("原报告编号范围："+r.labMetadata.expectedNumbers.entries.joinToString(" · "){it.key.toString()+"页 1–"+it.value},13,Muted)
+                    Row{Checkbox(partialConfirmed,{partialConfirmed=it});Label("已核对原编号和当前补录内容",13)}
+                }
                 if(audits.any{it.active}){
                     val entered=runCatching{parseLabs(input)}.getOrDefault(emptyList())
                     if(audits.size==1)Field("原报告末项编号（请对照原图确认）",expectedCount){expectedCount=it}
@@ -631,10 +635,16 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 require(labPatient!=null&&identityConfirmed){"请选择档案并核对报告身份及结果"}
                 require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确，请核对档案"}
                 require(audits.none{it.active}||partialConfirmed){"请核对报告编号并确认完整或部分保存"}
-                require(audits.size!=1||!audits.first().active||expectedCount.toIntOrNull() in 1..500){"请填写原报告末项编号"}
+                require(audits.size!=1||!audits.first().active||(expectedCount.toIntOrNull()?:0) in 1..500){"请填写原报告末项编号"}
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }
-            val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=identityConfirmed)else r.labMetadata,rows=if(lab)parseLabs(input).sortedWith(compareBy<ResultRow>{it.reportPage}.thenBy{it.reportNumber}) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
+            val entered=if(lab)parseLabs(input).sortedWith(compareBy<ResultRow>{it.reportPage}.thenBy{it.reportNumber}) else emptyList()
+            val expected=if(lab&&audits.isNotEmpty())audits.mapIndexedNotNull{i,a->
+                if(!a.active)null else (i+1) to if(audits.size==1)maxOf(a.expected,expectedCount.toIntOrNull()?:0)else a.expected
+            }.toMap() else r.labMetadata.expectedNumbers
+            val missing=expected.mapValues{(page,end)->(1..end).filter{n->entered.count{it.reportPage==page&&it.reportNumber==n}!=1}}.filterValues{it.isNotEmpty()}
+            if(lab&&expected.isNotEmpty()&&audits.isEmpty())require(missing==r.labMetadata.missingNumbers||partialConfirmed){"编号完整性变化，请核对原报告"}
+            val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=identityConfirmed,expectedNumbers=expected,missingNumbers=missing)else r.labMetadata,rows=entered,photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){

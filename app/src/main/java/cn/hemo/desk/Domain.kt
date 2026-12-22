@@ -21,7 +21,7 @@ fun today() = LocalDate.now().toString()
     val anticoagulant:String="",val dryKg:String="",val ultrafiltrationMl:String="",val frequencyRaw:String="",val modelRaw:String=""
 )
 @Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="",val reportNumber:Int=0,val reportPage:Int=0)
-@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false,val reportedSex:String="",val reportedAge:String="",val sendingInstitution:String="",val reportType:String="未确定")
+@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false,val reportedSex:String="",val reportedAge:String="",val sendingInstitution:String="",val reportType:String="未确定",val expectedNumbers:Map<Int,Int> = emptyMap(),val missingNumbers:Map<Int,List<Int>> = emptyMap())
 @Serializable data class MedicationPlan(
     val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
     val frequency:String="",val route:String="",val timing:String="",val indication:String="",
@@ -56,6 +56,8 @@ fun today() = LocalDate.now().toString()
             val identity=checkLabIdentity(r.labMetadata,selected,people)
             require(identity!=IdentityCheck.CONFLICT&&identity!=IdentityCheck.AMBIGUOUS){"报告身份冲突，请核对后保存"}
             require(r.rows.filter{it.reportNumber>0}.all{it.reportPage in 1..6&&it.reportNumber in 1..500}&&r.rows.filter{it.reportNumber>0}.distinctBy{it.reportPage to it.reportNumber}.size==r.rows.count{it.reportNumber>0}){"原报告编号重复或无效"}
+            require(r.labMetadata.expectedNumbers.all{(page,end)->page in 1..6&&end in 1..500}){"报告末项编号无效"}
+            require(r.labMetadata.missingNumbers==r.labMetadata.expectedNumbers.mapValues{(page,end)->(1..end).filter{n->r.rows.count{it.reportPage==page&&it.reportNumber==n}!=1}}.filterValues{it.isNotEmpty()}){"请重新核对报告缺项"}
             require(r.rows.isNotEmpty()){"请录入并核对至少一项化验"}
             require(r.rows.distinctBy{it.key}.size==r.rows.size){"存在同名项目，请补充标本或检测方法区分"}
             require(records.none{it.id!=r.id && it.owner==r.owner && it.date==r.date && it.group==r.group && it.rows==r.rows}){"相同化验已保存，请核对日期与阶段"}

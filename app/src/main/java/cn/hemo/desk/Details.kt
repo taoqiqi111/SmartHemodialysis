@@ -170,10 +170,12 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         if(r.tags.isNotEmpty())Label(r.tags,14,Teal)
         if(r.kind=="化验"){
             val meta=r.labMetadata
+            Label("化验类型："+meta.reportType+" · "+if(meta.verified)"人工已核对" else "未核对",13,Muted)
+            if(meta.missingNumbers.isNotEmpty())Label("部分报告 · 缺项："+meta.missingNumbers.entries.joinToString("；"){it.key.toString()+"页："+it.value.joinToString(",")},13,Peach)
             Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
         }
         r.rows.forEach{v->
-            Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
+            Row{Label((if(v.reportNumber>0)"#"+v.reportNumber+" " else "")+v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
         }
         if(r.kind=="用药"){

@@ -126,24 +126,71 @@ private fun extractStructuredText(visionText:Text,imageWidth:Int):String{
     }
 }
 
-private fun labOcrText(vision:com.google.mlkit.vision.text.Text,width:Int):String{
-    val boxes=vision.textBlocks.flatMap{it.lines}.flatMap{line->
+private fun labOcrBoxes(vision:com.google.mlkit.vision.text.Text):List<LabOcrBox>{
+    returnvision.textBlocks.flatMap{it.lines}.flatMap{line->
         val parts=line.elements.mapNotNull{e->e.boundingBox?.let{b->LabOcrBox(e.text,b.left,b.top,b.right,b.bottom)}}
         if(parts.isNotEmpty())parts else listOfNotNull(line.boundingBox?.let{b->LabOcrBox(line.text,b.left,b.top,b.right,b.bottom)})
     }
-    return reconstructLabTable(boxes,width).ifBlank{vision.text}
+}
+// Local retry for numbered items. The crop must independently return the same printed number.
+private suspend fun labOcrText(vision:Text,bitmap:Bitmap,recognize:suspend (Bitmap)->Text):String{
+    val boxes=labOcrBoxes(vision)
+    var raw=reconstructLabTable(boxes,bitmap.width).ifBlank{vision.text}
+    val audit=numberedLabAudit(raw)
+    if(!audit.active)return raw
+    val targets=(audit.failed+audit.missing).distinct().take(16)
+    if(targets.isEmpty())return raw
+    val confirmed=audit.candidates.filter{it.result!=null&&it.number !in audit.duplicate}.map{it.number}.toSet()
+    val anchors=boxes.mapNotNull{b->b.text.trim().trimEnd('.','、',')').toIntOrNull()?.takeIf{it in 1..500}?.let{it to b}}
+    val height=boxes.map{it.height}.sorted().let{it.getOrNull(it.size/2)?:12}.coerceAtLeast(6)
+    val repaired=mutableListOf<Pair<Int,String>>()
+    for(n in targets){
+        currentCoroutineContext().ensureActive()
+        val left=anchors.filter{it.first==n-1&&it.first in confirmed}
+        val right=anchors.filter{it.first==n+1&&it.first in confirmed}
+        val pairs=left.flatMap{a->right.map{b->a.second to b.second}}.filter{(a,b)->
+            kotlin.math.abs(a.x-b.x)<height*1.2&&b.y-a.y in (height*1.0)..(height*8.0)
+        }
+        // A single pair of confirmed adjacent items on the same column supplies a candidate band.
+        val (a,b)=pairs.singleOrNull()?:continue
+        val center=(a.y+b.y)/2
+        val half=(b.y-a.y)*0.24
+        val columnStarts=anchors.filter{it.first in confirmed&&it.second.x>a.x+bitmap.width*.25}
+        val boundary=columnStarts.minOfOrNull{it.second.left}?:bitmap.width
+        val x0=(minOf(a.left,b.left)-height).coerceAtLeast(0)
+        val x1=(boundary-height/3).coerceAtMost(bitmap.width)
+        val y0=(center-half).toInt().coerceAtLeast(0)
+        val y1=(center+half).toInt().coerceAtMost(bitmap.height)
+        if(x1-x0<20||y1-y0<6)continue
+        val crop=Bitmap.createBitmap(bitmap,x0,y0,x1-x0,y1-y0)
+        val scaled=Bitmap.createScaledBitmap(crop,(crop.width*2).coerceAtMost(3200),(crop.height*2).coerceAtMost(600),true)
+        try{
+            val v=recognize(scaled)
+            val line=reconstructLabTable(labOcrBoxes(v),scaled.width).replace('\n',' ').trim()
+            if(reportNumber(line)==n&&parseReportRow(line)!=null)repaired+=n to line
+        }catch(e:CancellationException){throw e}catch(_:Exception){}finally{if(scaled!==crop)scaled.recycle();crop.recycle()}
+    }
+    for((n,line) in repaired){
+        // Do not replace a valid result or multiple ambiguous occurrences.
+        if(n in audit.duplicate)continue
+        val matches=raw.lines().count{reportNumber(it)==n}
+        if(matches==1)raw=raw.lines().joinToString("\n"){if(reportNumber(it)==n)line else it}
+        else if(matches==0&&n in audit.missing)raw+="\n"+line
+    }
+    return raw
 }
 
 
 private suspend fun recognizeBitmap(bitmap:Bitmap,labTable:Boolean=false,onRaw:(String)->Unit={}):Result<String> = runCatching {
     val reader=TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
     try{
-        suspendCancellableCoroutine<Text>{co->
-            reader.process(InputImage.fromBitmap(bitmap,0))
+        suspend fun recognize(b:Bitmap):Text=suspendCancellableCoroutine<Text>{co->
+            reader.process(InputImage.fromBitmap(b,0))
                 .addOnSuccessListener{if(co.isActive)co.resume(it)}
                 .addOnFailureListener{if(co.isActive)co.resumeWithException(it)}
                 .addOnCanceledListener{co.cancel()}
-        }.let{onRaw(it.text);if(labTable)labOcrText(it,bitmap.width) else extractStructuredText(it,bitmap.width)}
+        }
+        recognize(bitmap).let{onRaw(it.text);if(labTable)labOcrText(it,bitmap,::recognize) else extractStructuredText(it,bitmap.width)}
     } finally {reader.close()}
 }
 
