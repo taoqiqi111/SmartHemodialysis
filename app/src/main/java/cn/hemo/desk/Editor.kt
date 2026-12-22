@@ -126,6 +126,13 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         if(draft.firstDate.isNotBlank()) TextButton({draft=draft.copy(firstDate="")}){Text("清除首次透析时间")}
         if(draft.schedule.isNotBlank()||!p?.schedule.isNullOrBlank()) Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
         Field("背景与备注",draft.history,true){draft=draft.copy(history=it)}
+        Label("医院患者ID（核对后绑定）",15,Ink,true)
+        draft.hospitalIds.forEachIndexed{i,h->
+            Field("医院名称",h.hospital){v->draft=draft.copy(hospitalIds=draft.hospitalIds.mapIndexed{j,x->if(i==j)x.copy(hospital=v)else x})}
+            Field("患者ID（保留前导0）",h.patientId){v->draft=draft.copy(hospitalIds=draft.hospitalIds.mapIndexed{j,x->if(i==j)x.copy(patientId=v)else x})}
+            TextButton({draft=draft.copy(hospitalIds=draft.hospitalIds.filterIndexed{j,_->j!=i})}){Text("解除此医院ID绑定")}
+        }
+        OutlinedButton({draft=draft.copy(hospitalIds=draft.hospitalIds+HospitalPatientId("",""))}){Text("添加医院患者ID")}
     }
     CardArea{
         Label("长期临床记忆（人工核对）",18,bold=true)
@@ -225,7 +232,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     libraryRecords:List<Record> = emptyList(),
     drugMappings:List<DrugComposition> = emptyList(),
     collect:((Record)->Unit)?=null,
-    submit:(Record,Map<String,ByteArray>,List<Record>)->Unit
+    submit:(Record,Map<String,ByteArray>,List<Record>,Boolean)->Unit
 ){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -248,6 +255,14 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var wechatUrl by remember{mutableStateOf("")}
     var showLabGuide by remember{mutableStateOf(false)}
     var previewPdf by remember{mutableStateOf(false)}
+    var audits by remember{mutableStateOf(emptyList<NumberedLabAudit>())}
+    var expectedCount by remember{mutableStateOf("")}
+    var identityConfirmed by remember{mutableStateOf(false)}
+    var rememberHospitalId by remember{mutableStateOf(false)}
+    var partialConfirmed by remember{mutableStateOf(false)}
+    var patientSearch by remember{mutableStateOf("")}
+    val labPatient=allPatients.find{it.id==r.owner&&!it.archived}
+    LaunchedEffect(r.owner,r.labMetadata,input,expectedCount){identityConfirmed=false;partialConfirmed=false;rememberHospitalId=false}
     fun load(uris:List<Uri>){
         if(uris.isEmpty())return
         if(uris.size>6){warning="每次最多选择 6 张同一份资料的图片";return}
@@ -262,9 +277,22 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 val raw=combinePages(pages.map{it.raw})
                 warning=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
                 if(lab){
-                    val parsed=labDraft(raw)
-                    input=parsed.rows.joinToString("\n",transform=::labLine)
-                    r=r.copy(labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
+                    val perPage=result.map{labDraft(it.raw)}
+                    val metas=perPage.map{it.metadata}
+                    val first=metas.first()
+                    fun sameField(values:List<String>)=values.filter{it.isNotBlank()}.distinct().size<=1
+                    require(sameField(metas.map{it.reportedName})&&sameField(metas.map{it.reportedId})&&sameField(metas.map{it.institution})&&sameField(metas.map{it.sampleDate})&&sameField(metas.map{it.reportedSex})){"所选图片患者、医院或采样日期冲突，请分开导入"}
+                    val meta=labDraft(raw).metadata
+                    // Distinct reports should be imported separately; numbering is scoped to each selected page.
+                    audits=result.map{numberedLabAudit(it.raw)}
+                    expectedCount=if(result.size==1&&audits.first().active)audits.first().expected.toString()else ""
+                    val rows=perPage.flatMapIndexed{i,d->if(audits[i].active)numberedRows(audits[i],i+1)else d.rows}
+                    input=rows.joinToString("\n",transform=::labLine)
+                    val guess=guessLabType(raw,rows)
+                    val matched=autoLabPatient(meta,allPatients)
+                    r=r.copy(owner=matched?.id?:r.owner,labMetadata=meta.copy(reportType=guess.type),date=meta.sampleDate.ifBlank{r.date},title=if(guess.type=="未确定")"化验报告" else guess.type+"报告")
+                    val parsed=LabDraft(rows,meta,perPage.sumOf{it.unmatched})
+                    warning+=" 类型建议："+guess.type+"（"+guess.reason+"）。"+if(matched!=null)" 已按医院患者ID定位档案，仍需核对。" else " 未取得唯一医院ID匹配，请核对档案。"
                     warning+=" 已提取 "+parsed.rows.size+" 项，"+parsed.unmatched+" 个疑似项目未解析或重复；请核对原图全部项目。"
                     if(parsed.rows.size<labDraft(combinePages(pages.map{it.originalRaw})).rows.size)warning+=" 原始识别顺序另有候选项，请查看识别文字核对，未自动合并。"
                     if(parsed.metadata.sampleDate.isBlank())warning+=" 未确认采样日期，请手动核对。"
@@ -274,7 +302,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 }
                 confirm=false
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){warning="图片读取失败：${e.message?.take(60)?:"请重新选择可访问的图片"}"}
+            catch(e:Exception){if(lab){pages=emptyList();audits=emptyList();input="";r=r.copy(labMetadata=LabMetadata());identityConfirmed=false};warning="图片读取失败：${e.message?.take(100)?:"请重新选择可访问的图片"}"}
             finally{
                 progress=""
                 if(filePath.isNotBlank()){runCatching{File(filePath).delete()};filePath=""}
@@ -416,18 +444,47 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         when(kind){
             "化验"->{
                 Choices(listOf("未标明","透析前","透析中","透析后"),r.group){r=r.copy(group=it);confirm=false}
-                Label("每行一项：项目 数值 单位 | 参考范围 | 异常标记。例 Hb 100 g/L | 115–150 | ↓",13,Muted)
+                Label("化验类型（自动建议，可修改）",15,Ink,true)
+                Choices(labReportTypes,r.labMetadata.reportType){r=r.copy(labMetadata=r.labMetadata.copy(reportType=it));confirm=false}
+                if(audits.any{it.active}){
+                    val entered=runCatching{parseLabs(input)}.getOrDefault(emptyList())
+                    if(audits.size==1)Field("原报告末项编号（请对照原图确认）",expectedCount){expectedCount=it}
+                    audits.forEachIndexed{i,a->if(a.active){
+                        val end=if(audits.size==1)expectedCount.toIntOrNull()?:a.expected else a.expected
+                        val missing=unresolvedNumberedRows(a,entered,i+1,end.coerceIn(0,500))
+                        Label("第 "+(i+1)+" 页 · 编号候选 "+a.candidates.size+" · 未齐全："+missing.joinToString(",").ifBlank{"无"},13,if(missing.isEmpty())Muted else Peach)
+                        if(a.duplicate.isNotEmpty())Label("重复编号："+a.duplicate.joinToString(",")+"，请核对原图",13,Peach)
+                        a.candidates.filter{it.result==null||it.number in a.duplicate}.forEach{c->Label("待核对 #"+(i+1)+"/"+c.number+"："+c.raw,12,Peach)}
+                    }}
+                    Row{Checkbox(partialConfirmed,{partialConfirmed=it});Label("已核对原图编号；若仍有漏项，确认仅保存部分报告",13)}
+                }
+                Label("每行一项：项目 数值 单位 | 参考范围 | 异常标记。原编号格式 #页/序号，例如 #1/4 MCV 90 fL | 82–100。请保留编号。",13,Muted)
                 Field("项目 数值 单位（附加字段可省略）",input,true){input=it;confirm=false}
                 Label("化验单来源核对",15,Ink,true)
                 Field("报告姓名（识别结果）",r.labMetadata.reportedName){r=r.copy(labMetadata=r.labMetadata.copy(reportedName=it));confirm=false}
                 Field("报告患者 ID（不是样本编号）",r.labMetadata.reportedId){r=r.copy(labMetadata=r.labMetadata.copy(reportedId=it));confirm=false}
+                Field("报告性别",r.labMetadata.reportedSex){r=r.copy(labMetadata=r.labMetadata.copy(reportedSex=it));confirm=false}
+                Field("报告年龄（岁）",r.labMetadata.reportedAge){r=r.copy(labMetadata=r.labMetadata.copy(reportedAge=it));confirm=false}
                 Field("原报告采样日期",r.labMetadata.sampleDate){r=r.copy(labMetadata=r.labMetadata.copy(sampleDate=it));confirm=false}
                 Field("采样时刻",r.labMetadata.sampleTime){r=r.copy(labMetadata=r.labMetadata.copy(sampleTime=it));confirm=false}
                 Field("检验机构",r.labMetadata.institution){r=r.copy(labMetadata=r.labMetadata.copy(institution=it));confirm=false}
                 Field("标本类型",r.labMetadata.specimen){r=r.copy(labMetadata=r.labMetadata.copy(specimen=it));confirm=false}
                 Field("检测方法",r.labMetadata.method){r=r.copy(labMetadata=r.labMetadata.copy(method=it));confirm=false}
-                val identity=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
-                Label("当前档案："+(selectedPatient?.name?:"未选")+" · "+(selectedPatient?.code?:""),13,Ocean)
+                val identity=checkLabIdentity(r.labMetadata,labPatient,allPatients)
+                val candidates=labPatientCandidates(r.labMetadata,allPatients)
+                Label("当前档案："+(labPatient?.name?:"未选")+" · "+(labPatient?.code?:""),13,Ocean)
+                if(existing==null){
+                    val auto=autoLabPatient(r.labMetadata,allPatients)
+                    if(auto!=null&&auto.id!=r.owner)OutlinedButton({r=r.copy(owner=auto.id)}){Text("切换到医院ID匹配档案："+auto.name)}
+                    Field("搜索其他档案（姓名/内部编号）",patientSearch){patientSearch=it}
+                    val choices=(candidates+allPatients.filter{!it.archived&&patientSearch.isNotBlank()&&(it.name+" "+it.code).contains(patientSearch,true)}).distinctBy{it.id}.take(30)
+                    choices.forEach{candidate->if(!candidate.archived)TextButton({r=r.copy(owner=candidate.id)}){Text((if(candidate.id==r.owner)"✓ "else "")+candidate.name+" · "+candidate.code)}}
+                }
+                if(labPatient!=null&&ageDifference(r.labMetadata,labPatient))Label("报告年龄与当前档案不同，请核对报告日期；不会自动修改档案年龄。",13,Peach)
+                if(labPatient!=null&&identity==IdentityCheck.EXTERNAL_ID_UNLINKED&&reportHospitalIdentity(r.labMetadata)!=null&&!demographicsConflict(r.labMetadata,labPatient)){
+                    Row{Checkbox(rememberHospitalId,{rememberHospitalId=it});Label("人工核对后绑定此医院患者ID，下次自动关联",13)}
+                }
+                Row{Checkbox(identityConfirmed,{identityConfirmed=it});Label("已核对原图、患者身份、日期、类型及全部结果",14)}
                 Label(when(identity){
                     IdentityCheck.MATCH->"报告标识与所选档案初步一致，仍需人工确认。"
                     IdentityCheck.MISSING->"报告身份信息缺失，请核对原图；不自动匹配。"
@@ -555,13 +612,13 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                         Record(owner=owner,kind="复查",title=it.title,date=targetDateAfter(it.daysLater,if(existing==null)outRec.date else today()),notes="由用药「${outRec.title}」演示规则建议：${it.reason}",source="med:"+outRec.id)
                     }
                     pendingRecheckOut=null
-                    submit(outRec,outPics,extras.filterNot{new->patientRecords.any{old->old.kind=="复查"&&!old.done&&old.source==new.source&&old.title==new.title&&old.date==new.date}})
+                    submit(outRec,outPics,extras.filterNot{new->patientRecords.any{old->old.kind=="复查"&&!old.done&&old.source==new.source&&old.title==new.title&&old.date==new.date}},false)
                 }){Text("保存并添加复查")}
             },
             dismissButton={
                 TextButton({
                     pendingRecheckOut=null
-                    submit(outRec,outPics,emptyList())
+                    submit(outRec,outPics,emptyList(),false)
                 }){Text("仅保存用药")}
             }
         )
@@ -570,11 +627,14 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         try{
             if(lab){
-                val idCheck=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
-                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS&&!(idCheck==IdentityCheck.EXTERNAL_ID_UNLINKED&&allPatients.count{it.name.trim().equals(r.labMetadata.reportedName.trim(),true)}>1)){"报告身份冲突或不明确，请核对档案"}
+                val idCheck=checkLabIdentity(r.labMetadata,labPatient,allPatients)
+                require(labPatient!=null&&identityConfirmed){"请选择档案并核对报告身份及结果"}
+                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确，请核对档案"}
+                require(audits.none{it.active}||partialConfirmed){"请核对报告编号并确认完整或部分保存"}
+                require(audits.size!=1||!audits.first().active||expectedCount.toIntOrNull() in 1..500){"请填写原报告末项编号"}
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }
-            val out=r.copy(labMetadata=r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
+            val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=identityConfirmed)else r.labMetadata,rows=if(lab)parseLabs(input).sortedWith(compareBy<ResultRow>{it.reportPage}.thenBy{it.reportNumber}) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
@@ -586,7 +646,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     return@ButtonBar
                 }
             }
-            submit(out,pics,emptyList())
+            submit(out,pics,emptyList(),lab&&rememberHospitalId)
         }catch(e:IllegalArgumentException){android.widget.Toast.makeText(ctx,e.message,android.widget.Toast.LENGTH_LONG).show()}
     }
 }

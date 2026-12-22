@@ -52,7 +52,7 @@ fun labDraft(raw:String):LabDraft{
             if(seen.add(parsed.key))rows+=parsed else unmatched++
         }else if(reportRowCandidate(segment))unmatched++
     }
-    return LabDraft(rows,meta,unmatched)
+    return LabDraft(rows,extractReportIdentity(raw,meta),unmatched)
 }
 
 enum class IdentityCheck { MISSING, MATCH, CONFLICT, AMBIGUOUS, EXTERNAL_ID_UNLINKED }
@@ -60,12 +60,19 @@ fun checkLabIdentity(meta:LabMetadata,selected:Patient?,people:List<Patient>):Id
     if(selected==null)return IdentityCheck.MISSING
     val name=meta.reportedName.trim()
     val id=meta.reportedId.trim()
+    if(demographicsConflict(meta,selected))return IdentityCheck.CONFLICT
+    val linked=hospitalIdentityMatches(meta,people)
+    if(linked.size>1)return IdentityCheck.AMBIGUOUS
+    if(linked.any{it.id!=selected.id})return IdentityCheck.CONFLICT
+    if(linked.singleOrNull()?.id==selected.id)return IdentityCheck.MATCH
+    if(id.isNotBlank()&&reportHospitalIdentity(meta)!=null)return IdentityCheck.EXTERNAL_ID_UNLINKED
     if(name.isBlank()&&id.isBlank())return IdentityCheck.MISSING
-    if(name.isNotBlank()&&!name.equals(selected.name.trim(),true))return IdentityCheck.CONFLICT
+    // Legacy ID checks are retained only when no hospital namespace is available;
+    // they never trigger automatic patient selection.
     val byId=people.filter{id.isNotBlank()&&it.code.equals(id,true)}
     if(byId.any{it.id!=selected.id})return IdentityCheck.CONFLICT
     if(id.isNotBlank()&&byId.isEmpty())return IdentityCheck.EXTERNAL_ID_UNLINKED
-    if(name.isNotBlank()&&people.count{it.name.trim().equals(name,true)}>1&&byId.none{it.id==selected.id})return IdentityCheck.AMBIGUOUS
+    if(name.isNotBlank()&&people.count{hospitalKey(it.name)==hospitalKey(name)}>1&&byId.none{it.id==selected.id})return IdentityCheck.AMBIGUOUS
     return IdentityCheck.MATCH
 }
 fun comparableRow(row:ResultRow):ResultRow{

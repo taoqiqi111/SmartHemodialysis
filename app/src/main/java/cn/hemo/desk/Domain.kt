@@ -7,7 +7,7 @@ import java.util.UUID
 fun uid() = UUID.randomUUID().toString()
 fun today() = LocalDate.now().toString()
 @Serializable data class Patient(val id:String=uid(),val code:String,val name:String,val schedule:String="",val history:String="",val archived:Boolean=false,
-    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory(),val profileReviewDate:String=""){
+    val sex:String="",val age:String="",val firstDate:String="",val reviews:List<DialysisReview> = emptyList(),val clinical:ClinicalMemory=ClinicalMemory(),val profileReviewDate:String="",val hospitalIds:List<HospitalPatientId> = emptyList()){
     fun withReview(row:DialysisReview)=copy(reviews=(reviews.filterNot{it.date==row.date}+row).sortedByDescending{it.date})
     fun profileReview():DialysisReview?=reviews.firstOrNull{it.date==profileReviewDate}
     fun summary()=listOf(code,sex,age.takeIf{it.isNotBlank()}?.plus(" 岁").orEmpty(),schedule).filter{it.isNotBlank()}.joinToString("  ")
@@ -20,8 +20,8 @@ fun today() = LocalDate.now().toString()
     val hd:String="",val hdf:String="",val hp:String="",val hdModel:String="",val hdfModel:String="",
     val anticoagulant:String="",val dryKg:String="",val ultrafiltrationMl:String="",val frequencyRaw:String="",val modelRaw:String=""
 )
-@Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="")
-@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false)
+@Serializable data class ResultRow(val key:String,val value:String,val unit:String,val reference:String="",val flag:String="",val reportNumber:Int=0,val reportPage:Int=0)
+@Serializable data class LabMetadata(val reportedName:String="",val reportedId:String="",val sampleDate:String="",val sampleTime:String="",val institution:String="",val specimen:String="",val method:String="",val verified:Boolean=false,val reportedSex:String="",val reportedAge:String="",val sendingInstitution:String="",val reportType:String="未确定")
 @Serializable data class MedicationPlan(
     val ingredient:String="",val product:String="",val dose:String="",val unit:String="mg",
     val frequency:String="",val route:String="",val timing:String="",val indication:String="",
@@ -41,6 +41,8 @@ fun today() = LocalDate.now().toString()
         require(p.reviews.all{it.ultrafiltrationMl.isBlank()||it.ultrafiltrationMl.matches(Regex("[0-9]+([.][0-9]+)?"))&&it.ultrafiltrationMl.toDoubleOrNull()?.let{v->v.isFinite()&&v>=0}==true}){"超滤量请填写非负数字，单位mL"}
         require(p.profileReviewDate.isBlank()||p.reviews.any{it.date==p.profileReviewDate}){"个人档案关联的随访日期不存在"}
         require(p.firstDate.isBlank() || p.reviews.all{it.date>=p.firstDate}){"记录日期不能早于首次透析时间"}
+        require(p.hospitalIds.all(::validHospitalIdentity)&&p.hospitalIds.distinctBy(::hospitalIdentityKey).size==p.hospitalIds.size){"医院患者ID格式错误或重复"}
+        require(people.filter{it.id!=p.id}.flatMap{it.hospitalIds}.none{other->p.hospitalIds.any{hospitalIdentityKey(it)==hospitalIdentityKey(other)}}){"医院患者ID已绑定其他患者"}
         require(people.none {it.id!=p.id && it.code.equals(p.code,true)}){"编号已存在，请核对档案"}
         return copy(people=people.filterNot{it.id==p.id}+p)
     }
@@ -50,6 +52,10 @@ fun today() = LocalDate.now().toString()
         require(if(r.kind=="资料") r.owner=="" else people.any{it.id==r.owner&&!it.archived}){"请先选择有效的演示档案"}
         require(records.none{it.id==r.id && (it.owner!=r.owner || it.kind!=r.kind)}){"记录归属不一致"}
         if(r.kind=="化验"){
+            val selected=people.firstOrNull{it.id==r.owner}
+            val identity=checkLabIdentity(r.labMetadata,selected,people)
+            require(identity!=IdentityCheck.CONFLICT&&identity!=IdentityCheck.AMBIGUOUS){"报告身份冲突，请核对后保存"}
+            require(r.rows.filter{it.reportNumber>0}.all{it.reportPage in 1..6&&it.reportNumber in 1..500}&&r.rows.filter{it.reportNumber>0}.distinctBy{it.reportPage to it.reportNumber}.size==r.rows.count{it.reportNumber>0}){"原报告编号重复或无效"}
             require(r.rows.isNotEmpty()){"请录入并核对至少一项化验"}
             require(r.rows.distinctBy{it.key}.size==r.rows.size){"存在同名项目，请补充标本或检测方法区分"}
             require(records.none{it.id!=r.id && it.owner==r.owner && it.date==r.date && it.group==r.group && it.rows==r.rows}){"相同化验已保存，请核对日期与阶段"}
@@ -58,18 +64,20 @@ fun today() = LocalDate.now().toString()
     }
 }
 fun labLine(row:ResultRow):String {
-    val core=row.key+" "+row.value+" "+row.unit
+    val prefix=if(row.reportNumber>0&&row.reportPage>0)"#"+row.reportPage+"/"+row.reportNumber+" " else ""
+    val core=prefix+row.key+" "+row.value+" "+row.unit
     return if(row.reference.isBlank()&&row.flag.isBlank())core else core+" | "+row.reference+" | "+row.flag
 }
 fun parseLabs(text:String):List<ResultRow> = text.lines().filter{it.isNotBlank()}.mapIndexed { index, line ->
-    val cells=line.split("|")
+    val prefix=Regex("""^#([1-6])/(\d{1,3})\s+""").find(line.trim())
+    val cells=(if(prefix!=null)line.trim().substring(prefix.range.last+1) else line).split("|")
     require(cells.size<=3){"第 "+(index+1)+" 行附加字段过多"}
     val pieces=cells[0].trim().split(Regex("[,，\\s]+"),limit=3)
     require(pieces.size==3 && pieces[2].isNotBlank() && pieces[1].matches(Regex("[<>≤≥]?[+-]?[0-9]+(\\.[0-9]+)?"))){"第 "+(index+1)+" 行请按「项目 数值 单位」填写"}
     val reference=cells.getOrNull(1)?.trim().orEmpty()
     val flag=cells.getOrNull(2)?.trim().orEmpty()
     require(flag in listOf("","↑","↓","H","L","正常","异常","*")){"第 "+(index+1)+" 行异常标记无法识别，请核对"}
-    ResultRow(pieces[0],pieces[1],pieces[2],reference,flag)
+    ResultRow(pieces[0],pieces[1],pieces[2],reference,flag,prefix?.groupValues?.get(2)?.toIntOrNull()?:0,prefix?.groupValues?.get(1)?.toIntOrNull()?:0)
 }
 fun suggestions(raw:String):String = labDraft(raw).rows.joinToString("\n",transform=::labLine)
 fun excerpts(items:List<Record>,query:String):List<Record>{

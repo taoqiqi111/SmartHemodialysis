@@ -64,7 +64,8 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
     fun nav(page:String){
         when(page){
             in tabs->root(page)
-            "拍照","相册","用药","复查","症状"->push("选择患者",mode=page)
+            "拍照","相册"->push("化验",mode=page)
+            "用药","复查","症状"->push("选择患者",mode=page)
             else->push(page)
         }
     }
@@ -137,9 +138,13 @@ val taskFilters=listOf("复查中心","今日复查","七天内","已逾期","�
                         patientRecords=if(s.pid.isNotBlank()) d.forPerson(s.pid) else emptyList(),
                         selectedPatient=p,allPatients=d.people,libraryRecords=d.records.filter{it.kind=="资料"&&it.owner.isBlank()},drugMappings=d.drugMappings,
                         collect={recItem->vm.write(d.save(recItem)){notify("已加入知识库")}}
-                    ){r,pics,extras->
+                    ){r,pics,extras,linkHospitalId->
                         runCatching{
-                            var updated=d.save(r)
+                            val initial=if(linkHospitalId&&r.kind=="化验"){
+                                val patient=d.people.single{it.id==r.owner}
+                                d.upsert(addHospitalIdentity(patient,r.labMetadata,d.people))
+                            }else d
+                            var updated=initial.save(r)
                             extras.forEach{extra->updated=updated.save(extra)}
                             updated
                         }.onSuccess{new->vm.write(new,pics){
