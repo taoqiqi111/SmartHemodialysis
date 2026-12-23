@@ -27,10 +27,10 @@ fun taskChannel(d:Desk,task:String):Channel?{
     var busy by remember{mutableStateOf(false)}
     var approved by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
-    studyTasks.forEach{t->
+    (clinicalRouteTasks+studyTasks).forEach{t->
         CardArea{
             Label(t,16,Ink,true)
-            val route=routes[t]?:StudyRoute(d.activeChannel,"")
+            val route=routes[t]?:if(t in clinicalRouteTasks)clinicalRoute(d,t)?.let{StudyRoute(it.name,it.channel.model)}?:StudyRoute(d.activeChannel,"") else StudyRoute(d.activeChannel,"")
             Choices(d.connections.keys.toList().ifEmpty{listOf("未配置")},route.channel){if(!busy){routes=routes+(t to StudyRoute(it,""));approved=false}}
             Field("模型 ID（留空用渠道默认值）",route.model){if(!busy){routes=routes+(t to route.copy(model=it));approved=false}}
         }

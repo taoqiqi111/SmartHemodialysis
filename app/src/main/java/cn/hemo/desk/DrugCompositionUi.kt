@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -22,13 +23,29 @@ import java.io.ByteArrayOutputStream
     known.take(10).forEach{c->
         Label(c.name+" · "+c.ingredients.joinToString(" + "){it.chinese.ifBlank{it.english}},13,Ocean)
         if(c.manufacturer.isNotBlank())Label(c.manufacturer+" · "+c.productId,12,Muted)
+        if(c.approvalNumber.isNotBlank())Label("批准文号："+c.approvalNumber,12,Muted)
+        if(c.barcode.isNotBlank())Label("包装条码："+c.barcode,12,Muted)
         PublicSourceLink("名称映射来源",c.source)
-        OutlinedButton({change(r.copy(medication=plan.copy(ingredient="",composition=c.copy(name=r.title,confirmed=true))))}){Text("核对实际药盒后确认此成分组合")}
+        OutlinedButton({change(r.copy(medication=plan.copy(ingredient="",composition=c.copy(name=r.title,confirmed=true),approvalNumber=c.approvalNumber,barcode=c.barcode)))}){Text("核对实际药盒后确认此成分组合")}
     }
     if(known.size>10)Label("匹配产品超过10项，请到药品映射中心按产品核验",12,Peach)
     plan.composition?.let{c->
-        Label("已核对成分："+c.ingredients.joinToString(" + "){it.chinese.ifBlank{it.english}+" ("+it.english+")"},13,Ink)
+        Label("已选产品："+c.name+" · "+c.dosageForm.ifBlank{"剂型未记录"}+" · "+c.packageSpec.ifBlank{"包装规格未记录"},13,Ink)
         PublicSourceLink("已选成分来源",c.source)
+        Field("产品批准文号",c.approvalNumber){change(r.copy(medication=plan.copy(approvalNumber=it,composition=c.copy(approvalNumber=it))))}
+        Field("包装条码（GTIN）",c.barcode){change(r.copy(medication=plan.copy(barcode=it,composition=c.copy(barcode=it))))}
+        Field("剂型",c.dosageForm){change(r.copy(medication=plan.copy(composition=c.copy(dosageForm=it))))}
+        Field("包装规格",c.packageSpec){change(r.copy(medication=plan.copy(composition=c.copy(packageSpec=it))))}
+        c.ingredients.forEachIndexed{i,ingredient->
+            CardArea{
+                Label("成分 "+(i+1)+" · "+ingredient.chinese.ifBlank{ingredient.english},14,Ink,true)
+                Field("单成分含量（数字）",ingredient.strength){v->val rows=c.ingredients.toMutableList();rows[i]=rows[i].copy(strength=v);change(r.copy(medication=plan.copy(composition=c.copy(ingredients=rows))))}
+                Choices(listOf("mg","g","μg","mg/mL","mg/片","mg/粒","IU","U"),ingredient.unit){v->val rows=c.ingredients.toMutableList();rows[i]=rows[i].copy(unit=v);change(r.copy(medication=plan.copy(composition=c.copy(ingredients=rows))))}
+                Field("含量基准（每片/粒/支/mL）",ingredient.basis){v->val rows=c.ingredients.toMutableList();rows[i]=rows[i].copy(basis=v);change(r.copy(medication=plan.copy(composition=c.copy(ingredients=rows))))}
+                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(ingredient.verified,{v->val rows=c.ingredients.toMutableList();rows[i]=rows[i].copy(verified=v);change(r.copy(medication=plan.copy(composition=c.copy(ingredients=rows))))});Label("已对照实际包装/说明书核实",12,Muted)}
+            }
+        }
+        if(c.ingredients.any{!it.verified})Label("至少一项成分含量未核实；不用于成分剂量换算。内置产品候选不预填含量。",12,Peach)
         TextButton({change(r.copy(medication=plan.copy(composition=null,ingredient="")))}){Text("清除成分映射")}
     }
 }

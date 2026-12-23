@@ -60,25 +60,13 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           test "$(apkanalyzer manifest min-sdk "$apk")" = 37
           test "$(apkanalyzer manifest target-sdk "$apk")" = 37
+      - name: Verify 16 KB native library alignment
+        run: python3 ci/check_native_alignment.py app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SmartHemodialysis
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: Publish APK to GitHub Releases
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="v0.1.6-b${GITHUB_RUN_NUMBER}"
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/SmartHemodialysis.apk"
-          gh release delete "$tag" --yes 2>/dev/null || true
-          gh release create "$tag" "$RUNNER_TEMP/SmartHemodialysis.apk" \
-            --target "${GITHUB_SHA}" \
-            --title "SmartHemodialysis 0.1.6 (build ${GITHUB_RUN_NUMBER})" \
-            --notes "自动构建安装包（versionCode=${ANDROID_VERSION_CODE}）。手机直接点击下方 SmartHemodialysis.apk 下载安装，无需解压。" \
-            --latest
-          rm -f "$RUNNER_TEMP/SmartHemodialysis.apk"
       - name: Lint
         run: gradle lintDebug
       - uses: actions/upload-artifact@v4
@@ -105,3 +93,35 @@ jobs:
         with:
           name: Screenshots
           path: checks/*.png
+
+  publish:
+    needs: [build, emulator]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SmartHemodialysis
+          path: install
+      - name: Publish verified preview APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          test -n "$version"
+          tag="v${version}-b${GITHUB_RUN_NUMBER}"
+          cp install/app-debug.apk "$RUNNER_TEMP/SmartHemodialysis.apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists: $tag"
+            exit 0
+          fi
+          gh release create "$tag" "$RUNNER_TEMP/SmartHemodialysis.apk" \
+            --target "$GITHUB_SHA" \
+            --title "SmartHemodialysis $version (build $GITHUB_RUN_NUMBER)" \
+            --notes "通过单元测试、Lint、Android 17 模拟器和原生库检查的开发预览。尚未完成真机与临床验收，不用于正式诊疗。" \
+            --prerelease

@@ -1,5 +1,8 @@
 package cn.hemo.desk
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -73,9 +77,12 @@ import kotlinx.coroutines.launch
 }
 @Composable fun DailyManufacturerScreen(collect:(Record)->Unit){
     val scope=rememberCoroutineScope()
+    val ctx=LocalContext.current
     var drug by remember{mutableStateOf("")}
     var manufacturer by remember{mutableStateOf("")}
     var approval by remember{mutableStateOf("")}
+    var barcode by remember{mutableStateOf("")}
+    var barcodeFormat by remember{mutableStateOf("")}
     var page by remember{mutableStateOf<DailyLabelPage?>(null)}
     var active by remember{mutableStateOf<PublicDrugLabel?>(null)}
     var status by remember{mutableStateOf("")}
@@ -87,6 +94,14 @@ import kotlinx.coroutines.launch
             try{task()}catch(e:CancellationException){status="已取消";throw e}
             catch(e:Exception){status=explain(e)}
             finally{job=null}
+        }
+    }
+    val barcodePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null)run{
+            val found=scanBarcodeImage(ctx,uri)
+            val match=found.firstOrNull()
+            if(match==null)status="未识别到有效商品条码，请换清晰的包装照片或手动核对"
+            else{barcode=match.value;barcodeFormat=match.format;status="识别到 "+match.format+"："+match.value+"；请再核对包装和药品批准文号"}
         }
     }
     fun search(n:Int){run{
@@ -117,8 +132,11 @@ import kotlinx.coroutines.launch
         Label("国内厂家说明书检索",16,Ink,true)
         Label("可填写中文药名、厂家及国药准字，打开公开网页搜索后人工选择官方来源。不会自动抓取受限网页或把第三方转载当作厂家原文。",13,Muted)
         Field("批准文号（可选）",approval){approval=it}
+        Field("包装商品条码（GTIN）",barcode){barcode=it;barcodeFormat="手动录入"}
+        OutlinedButton({barcodePicker.launch(arrayOf("image/*"))},enabled=!busy){Text("从包装照片识别条码")}
+        if(barcodeFormat.isNotBlank())Label("条码来源："+barcodeFormat,12,Muted)
         PublicSourceLink("国家药监局核验","https://datasearch.nmpa.gov.cn/")
         if(drug.isNotBlank())runCatching{publicManufacturerSearchUrl(drug,manufacturer,approval)}.getOrNull()?.let{url->PublicSourceLink("搜索厂家官网及说明书PDF",url)}
     }
-    active?.let{r->LabelReader(r,{active=null},collect)}
+    active?.let{r->LabelReader(r,{active=null}){record->collect(record.copy(documentInfo=record.documentInfo.copy(approvalNumber=approval.trim(),barcode=barcode,barcodeFormat=barcodeFormat)))}}
 }

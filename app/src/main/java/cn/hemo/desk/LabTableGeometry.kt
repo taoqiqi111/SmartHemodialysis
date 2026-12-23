@@ -6,7 +6,7 @@ data class LabOcrBox(val text:String,val left:Int,val top:Int,val right:Int,val 
     val y get()=(top+bottom)/2.0
     val height get()=(bottom-top).coerceAtLeast(1)
 }
-private fun visualRows(cells:List<LabOcrBox>):List<List<LabOcrBox>>{
+internal fun visualRows(cells:List<LabOcrBox>):List<List<LabOcrBox>>{
     val rows=mutableListOf<MutableList<LabOcrBox>>()
     val median=cells.map{it.height}.sorted().let{it.getOrNull(it.size/2)?:1}
     for(c in cells.sortedBy{it.y}){

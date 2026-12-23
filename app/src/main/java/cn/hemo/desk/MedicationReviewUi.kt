@@ -94,9 +94,12 @@ import androidx.compose.ui.platform.LocalContext
     }
     val plan=r.medication
     Label("结构化剂量审核（仅演示）",16,Ink,true)
+    Label("当前版本 v"+plan.version+" · 历史版本 "+plan.history.size+" 条",12,Muted)
     CompositionPicker(r,mappings,change)
     if(plan.composition==null&&exactComposition(r.title)==null)Field("有效成分（单方通用名）",plan.ingredient){change(r.copy(medication=plan.copy(ingredient=it)))}
     Field("实际厂家、剂型与规格",plan.product){change(r.copy(medication=plan.copy(product=it,composition=if(it==plan.product)plan.composition else plan.composition?.copy(confirmed=false))))}
+    Field("药品批准文号",plan.approvalNumber){change(r.copy(medication=plan.copy(approvalNumber=it)))}
+    Field("包装条码（GTIN）",plan.barcode){change(r.copy(medication=plan.copy(barcode=it)))}
     Choices(treatmentGoals.map{it.name}+listOf("其他"),plan.indication){change(r.copy(medication=plan.copy(indication=it)))}
     Choices(listOf("起始","维持","调量"),plan.phase){change(r.copy(medication=plan.copy(phase=it)))}
     Field("每次剂量（医生已拟定的数值）",plan.dose){change(r.copy(medication=plan.copy(dose=it)))}
@@ -109,6 +112,7 @@ import androidx.compose.ui.platform.LocalContext
     dose.messages.forEach{Label(it,13,if(it.startsWith("高风险"))Peach else Muted)}
     dose.source?.let{SourceReference(it)}
     Field("审核备注（仅记录，非正式医嘱）",plan.reviewNote,true){change(r.copy(medication=plan.copy(reviewNote=it)))}
+    Field("本次修改原因（用于版本历史）",plan.changeReason,true){change(r.copy(medication=plan.copy(changeReason=it)))}
     HorizontalDivider()
     PairReview(records,r)
     ImportedDdiReview(records,r)
@@ -123,4 +127,21 @@ import androidx.compose.ui.platform.LocalContext
         review.messages.forEach{Label(it,13,Muted)}
         review.source?.let{SourceReference(it)}
     }}
+}
+
+@Composable fun MedicationHistoryView(r:Record){
+    val history=r.medication.history.sortedByDescending{it.version}
+    CardArea{
+        Label("用药版本历史 · 当前 v"+r.medication.version,15,Ink,true)
+        if(history.isEmpty())Label("尚无历史版本；后续修改剂量、规格、频次或备注时会自动保留旧版本。",12,Muted)
+        history.forEach{v->
+            HorizontalDivider()
+            Label("v"+v.version+" · "+v.savedAt.take(19).replace("T"," "),13,Ocean,true)
+            Label(v.title+" · "+v.date+" · "+v.group,13,Ink)
+            Label("旧方案："+listOf(v.plan.dose,v.plan.unit,v.plan.frequency,v.plan.route,v.plan.timing).filter{it.isNotBlank()}.joinToString(" · "),12,Muted)
+            if(v.plan.approvalNumber.isNotBlank())Label("批准文号："+v.plan.approvalNumber,12,Muted)
+            if(v.plan.barcode.isNotBlank())Label("条码："+v.plan.barcode,12,Muted)
+            Label("变更原因："+v.reason,12,Muted)
+        }
+    }
 }

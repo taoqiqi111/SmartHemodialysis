@@ -6,7 +6,8 @@ import org.junit.Assert.*
 class OnlineTest {
     private fun obj(text:String)=Json.parseToJsonElement(text).jsonObject
     @Test fun validateBase(){
-        assertEquals("http://127.0.0.1:8080/v1",endpoint("http://127.0.0.1:8080/v1/"))
+        assertTrue(runCatching{endpoint("http://127.0.0.1:8080/v1/")}.isFailure)
+        assertEquals("http://127.0.0.1:8080/v1",endpoint("http://127.0.0.1:8080/v1/",true))
         for(url in listOf("ftp://example.org","http://user@example.org","https://example.org/a?k=a","https://a@example.org","file:///tmp/abc"))
             assertTrue(runCatching{endpoint(url)}.isFailure)
         assertEquals("https://example.org/v1",endpoint("https://example.org/v1/"))

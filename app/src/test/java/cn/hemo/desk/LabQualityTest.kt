@@ -16,12 +16,12 @@ class LabQualityTest{
         assertEquals(draft.rows,parseLabs(draft.rows.joinToString("\n",transform=::labLine)))
     }
     @Test fun wrongPatientAndAmbiguousIdentity(){
-        val a=Patient(code="SYNTH-01",name="示例甲")
-        val b=Patient(code="SYNTH-02",name="示例甲")
-        assertEquals(IdentityCheck.CONFLICT,checkLabIdentity(LabMetadata(reportedId=b.code),a,listOf(a,b)))
+        val a=Patient(code="SYNTH-01",name="示例甲",hospitalIdentities=listOf(HospitalIdentity("合成医院甲","001")))
+        val b=Patient(code="SYNTH-02",name="示例甲",hospitalIdentities=listOf(HospitalIdentity("合成医院乙","001")))
+        assertEquals(IdentityCheck.CONFLICT,checkLabIdentity(LabMetadata(reportedId="001",idIssuer="合成医院乙"),a,listOf(a,b)))
         assertEquals(IdentityCheck.AMBIGUOUS,checkLabIdentity(LabMetadata(reportedName=a.name),a,listOf(a,b)))
-        assertEquals(IdentityCheck.MATCH,checkLabIdentity(LabMetadata(reportedName=a.name,reportedId=a.code),a,listOf(a,b)))
-        assertEquals(IdentityCheck.EXTERNAL_ID_UNLINKED,checkLabIdentity(LabMetadata(reportedName=a.name,reportedId="HOSP-1"),a,listOf(a,b)))
+        assertEquals(IdentityCheck.MATCH,checkLabIdentity(LabMetadata(reportedName=a.name,reportedId="001",idIssuer="合成医院甲"),a,listOf(a,b)))
+        assertEquals(IdentityCheck.AMBIGUOUS,checkLabIdentity(LabMetadata(reportedName=a.name,reportedId="HOSP-1"),a,listOf(a,b)))
     }
     @Test fun oldRowsDecodeWithoutNewFields(){
         assertEquals(ResultRow("Hb","100","g/L"),Json.decodeFromString<ResultRow>("""{"key":"Hb","value":"100","unit":"g/L"}"""))

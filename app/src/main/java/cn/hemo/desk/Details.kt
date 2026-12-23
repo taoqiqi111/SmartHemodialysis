@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 @Composable fun Details(p:Patient,all:List<Record>,add:(String)->Unit,open:(Record)->Unit){
     var tab by remember{mutableStateOf("化验")}
     val ctx=LocalContext.current
-    val alerts=remember(all){evaluateMedicationSafety(all)}
+    val alerts=remember(all){evaluateMedicationSafety(all.filter{it.kind!="化验"||it.labMetadata.verified})}
     CardArea{
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             Glyph(Icons.Outlined.Person,Teal,50)
@@ -35,6 +35,9 @@ import kotlinx.coroutines.launch
         }
         if(p.firstDate.isNotBlank())Label("首次透析  "+p.firstDate,13,Muted)
         if(p.history.isNotBlank())Label(p.history,13,Muted)
+        val memory=p.clinical
+        val memoryItems=listOf("主要疾病" to memory.primaryDisease,"合并症" to memory.comorbidities,"过敏史" to memory.allergies,"药物不耐受" to memory.intolerance,"既往治疗" to memory.priorTreatment,"住院史" to memory.hospitalHistory,"残余尿" to memory.residualUrine,"已确认备注" to memory.confirmedNotes).filter{it.second.isNotBlank()}
+        if(memoryItems.isNotEmpty())CardArea{Label("长期临床记忆（人工确认）",16,Ink,true);memoryItems.forEach{(k,v)->Label(k+"： "+v,13,Muted)}}
         if(p.reviews.isNotEmpty()){
             var date by remember(p.reviews){mutableStateOf(p.reviews.first().date)}
             Choices(p.reviews.map{it.date},date){date=it}
@@ -68,9 +71,21 @@ import kotlinx.coroutines.launch
         }
     }
     ButtonBar("患者循证工作台",Icons.Outlined.AutoAwesome){add("患者循证工作台")}
-    Choices(kinds+listOf("时间轴"),tab){tab=it}
+    ButtonBar("打印临床管理摘要",Icons.Outlined.Print){printClinicalSummary(ctx,p,all)}
+    Choices(listOf("长期总结","通路管理","报告中心","时间轴",CASE_RECORD)+kinds,tab){tab=it}
     val list=all.filter{it.kind==tab||tab=="时间轴"}
-    if(tab!="时间轴")ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
+    var visibleCount by remember(tab,p.id){mutableIntStateOf(40)}
+    if(tab !in listOf("时间轴","长期总结","通路管理","报告中心",CASE_RECORD))ButtonBar(if(tab=="化验")"识别或录入化验单" else "新增"+tab,Icons.Outlined.Add){add(tab)}
+    if(tab=="透析"){
+        DialysisTrendCard(list)
+        val sessions=list.filter{it.treatmentSession!=null}
+        Label("结构化治疗记录 "+sessions.size+" 条；以下为最近10次",13,Muted)
+        sessions.take(10).forEach{r->CardArea{Label(r.date,15,Ink,true);SessionMathView(r.treatmentSession!!);TextButton({open(r)}){Text("查看分时记录")}}}
+    }
+    if(tab=="长期总结")LongitudinalSummaryCard(p,all)
+    if(tab=="通路管理")AccessManagementCard(all,open){add("通路")}
+    if(tab=="报告中心")ClinicalReportCenter(p,all)
+    if(tab=="通路")list.groupBy{it.accessEvent?.accessId?: "旧记录"}.forEach{(id,events)->Label("通路 "+id+" · "+events.size+" 次事件",13,Ocean)}
     if(tab=="化验")Comparison(list,open)
     if(tab=="用药"){
         ButtonBar("智能选药与联合用药审核",Icons.Outlined.Medication){add("智能用药审核")}
@@ -119,10 +134,11 @@ import kotlinx.coroutines.launch
     }
     if(list.isNotEmpty()){
         Group("记录明细")
-        list.forEach{r->CardArea{
+        list.take(visibleCount).forEach{r->CardArea{
             Item(r.title, listOf(r.date,r.kind,r.group,if(r.done)if(r.kind=="用药")"已停用" else "已完成" else "").filter{it.isNotBlank()}.joinToString(" · "),Icons.Outlined.Description){open(r)}
         }}
-    }else if(tab!="化验")Empty("暂无记录")
+        if(list.size>visibleCount)OutlinedButton({visibleCount+=40}){Text("加载更多（已显示 "+visibleCount+" / "+list.size+"）")}
+    }else if(tab !in listOf("化验","长期总结","通路管理","报告中心"))Empty("暂无记录")
 }
 fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:String="分类版"){
     val html=buildString {
@@ -167,12 +183,15 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
             val meta=r.labMetadata
             Label("来源："+listOf(meta.institution,meta.specimen,meta.method,meta.sampleDate,meta.sampleTime).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"未记录"},13,Muted)
         }
+        specialtySummary(r).forEach{(label,value)->Label(label+"："+value,14,Ink)}
+        CareRecordSummary(r,vm.data?.forPerson(r.owner).orEmpty())
         r.rows.forEach{v->
             Row{Label(v.key,15,modifier=Modifier.weight(1f));Label(v.value+" "+v.unit+" "+v.flag,15,Ocean,true)}
             if(v.reference.isNotBlank())Label("原报告参考范围："+v.reference+" · "+referenceStatus(v),12,Muted)
         }
         if(r.kind=="用药"){
             Label(medicationSummary(r),16)
+            MedicationHistoryView(r)
         }else if(savedPdf!=null){
             if(r.notes.isNotBlank()){
                 Choices(listOf("PDF","文本摘录"),viewMode){viewMode=it}
@@ -290,6 +309,7 @@ fun printDemo(ctx:Context,p:Patient,rows:List<Record>,large:Boolean,template:Str
         val bytes by produceState<ByteArray?>(null,id){value=runCatching{vm.image(id)}.getOrNull()}
         bytes?.let{Picture(it)}
     }
+    if(r.kind==CASE_RECORD&&r.group==CASE_PENDING)CaseReviewControls(r,r.owner,save)
     if(r.kind=="复查"||r.kind=="用药")ButtonBar(if(r.kind=="用药")if(r.done)"恢复记录" else "标为停用" else if(r.done)"重新打开复查" else "标为已完成",Icons.Outlined.CheckCircle){save(r.copy(done=!r.done))}
     OutlinedButton(edit,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("编辑记录")}
 }

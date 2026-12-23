@@ -19,7 +19,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
 import java.io.File
 
-val kinds=listOf("化验","用药","复查","症状","透析")
+val kinds=listOf("化验","用药","复查","症状","透析","血管通路","透析处方","通路","宣教")
 val medGroups=listOf("贫血","钙磷","血压","心血管","血糖","透析相关","其他")
 val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","笔记")
 @Composable fun PatientForm(p:Patient?,collect:((Record)->Unit)?=null,save:(Patient)->Unit){
@@ -32,6 +32,9 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     var notice by remember(p?.id){mutableStateOf("")}
     var filePath by rememberSaveable(p?.id){mutableStateOf("")}
     var worker by remember{mutableStateOf<Job?>(null)}
+    var linkHospital by remember(p?.id){mutableStateOf("")}
+    var linkNumber by remember(p?.id){mutableStateOf("")}
+    var linkConfirmed by remember(p?.id){mutableStateOf(false)}
     var showAccessGuide by remember{mutableStateOf(false)}
     var accessLitQuery by remember{mutableStateOf<String?>(null)}
     fun load(uris:List<Uri>){
@@ -42,7 +45,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             try{
                 val result=uris.mapIndexed{i,u->
                     progress="正在本机识别  ${i+1} / ${uris.size}"
-                    scan(ctx,u)
+                    scan(ctx,u,onProgress={message->progress=message})
                 }
                 pages=result
                 val raw=combinePages(pages.map{it.raw})
@@ -106,6 +109,7 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     CardArea{
         Label("基本信息",18,bold=true)
         Field("姓名",draft.name){draft=draft.copy(name=it)}
+        Label("本机档案编号："+draft.code,13,Muted)
         Label("性别",14,Muted)
         Choices(listOf("男","女","未填"),draft.sex.ifBlank{"未填"}){draft=draft.copy(sex=if(it=="未填") "" else it)}
         Field("年龄（岁）",draft.age){draft=draft.copy(age=it.trim())}
@@ -113,6 +117,28 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         if(draft.firstDate.isNotBlank()) TextButton({draft=draft.copy(firstDate="")}){Text("清除首次透析时间")}
         if(draft.schedule.isNotBlank()||!p?.schedule.isNullOrBlank()) Field("透析班次",draft.schedule){draft=draft.copy(schedule=it)}
         Field("背景与备注",draft.history,true){draft=draft.copy(history=it)}
+    }
+    CardArea{
+        Label("医院患者标识",18,bold=true)
+        Label("同一患者可登记多个医院编号。医院需填写完整名称及院区，不能使用样本编号。",13,Muted)
+        draft.hospitalIdentities.forEachIndexed{i,link->
+            Label(link.hospital+" · "+link.patientNumber,14,Ocean)
+            TextButton({draft=draft.copy(hospitalIdentities=draft.hospitalIdentities.filterIndexed{j,_->j!=i})}){Text("移除此关联（保存后生效）")}
+        }
+        Field("医院完整名称（含院区）",linkHospital){linkHospital=it;linkConfirmed=false}
+        Field("医院患者 ID",linkNumber){linkNumber=it;linkConfirmed=false}
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Checkbox(linkConfirmed,{linkConfirmed=it})
+            Text("已核对医院及患者 ID 原始凭证")
+        }
+        OutlinedButton({
+            val link=HospitalIdentity(linkHospital.trim(),linkNumber.trim())
+            val next=draft.copy(hospitalIdentities=draft.hospitalIdentities+link)
+            runCatching{validateHospitalIdentities(listOf(next))}.onSuccess{
+                draft=next;linkHospital="";linkNumber="";linkConfirmed=false
+            }.onFailure{notice=it.message.orEmpty()}
+        },enabled=linkConfirmed&&linkHospital.isNotBlank()&&linkNumber.isNotBlank()){Text("添加医院关联")}
+        Label("添加后请保存档案；重复医院编号会在保存时拦截。",13,Muted)
     }
     CardArea{
         Label("长期临床记忆（人工核对）",18,bold=true)
@@ -179,7 +205,10 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
         Field("抗凝剂",row.anticoagulant){row=row.copy(anticoagulant=it)}
         Field("干体重（kg）",row.dryKg){row=row.copy(dryKg=it.trim())}
     }
-    ButtonBar("保存档案",Icons.Outlined.Check){save(draft.copy(name=draft.name.trim()).withReview(row))}
+    ButtonBar("保存档案",Icons.Outlined.Check){
+        if(linkHospital.isNotBlank()||linkNumber.isNotBlank())android.widget.Toast.makeText(ctx,"请先添加或清空尚未登记的医院关联",android.widget.Toast.LENGTH_LONG).show()
+        else save(draft.copy(name=draft.name.trim()).withReview(row))
+    }
     if(p!=null)OutlinedButton({save(p.copy(archived=!p.archived))}){Text(if(p.archived)"恢复档案" else "归档，保留历史记录")}
 }
 @Composable fun Picture(bytes:ByteArray){
@@ -208,14 +237,16 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     val scope=rememberCoroutineScope()
     val lab=kind=="化验"
     val doc=kind=="资料"
-    var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=if(lab)"化验报告" else "",
+    var r by remember{mutableStateOf(existing?:Record(owner=owner,kind=kind,title=when(kind){"化验"->"化验报告";"透析"->"单次透析记录";"透析处方"->"透析处方记录";"通路"->"血管通路事件";"宣教"->"患者宣教记录";else->""},
         group=when(kind){"化验"->"未标明";"用药"->medGroups.first();"资料"->bookGroups.first();else->""},
-        notes=sharedText.takeIf{doc}.orEmpty()))}
+        notes=sharedText.takeIf{doc}.orEmpty(),treatmentPrescription=if(kind=="透析处方")TreatmentPrescription() else null,treatmentSession=if(kind=="透析")TreatmentSession() else null,accessEvent=if(kind=="通路")AccessEvent() else null,education=if(kind=="宣教")EducationEntry() else null))}
     var input by remember{mutableStateOf(r.rows.joinToString("\n",transform=::labLine))}
     var pages by remember{mutableStateOf(emptyList<Page>())}
     var progress by remember{mutableStateOf("")}
     var warning by remember{mutableStateOf("")}
     var confirm by remember{mutableStateOf(false)}
+    var mixedReport by remember{mutableStateOf(false)}
+    val targetPatient=if(lab)allPatients.firstOrNull{it.id==r.owner} else selectedPatient
     var filePath by rememberSaveable{mutableStateOf("")}
     var worker by remember{mutableStateOf<Job?>(null)}
     var drugDialogTab by remember{mutableStateOf<String?>(null)}
@@ -233,15 +264,20 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
             try{
                 val result=uris.mapIndexed{i,u->
                     progress="正在本机识别  ${i+1} / ${uris.size}"
-                    scan(ctx,u,labTable=lab)
+                    scan(ctx,u,labTable=lab,onProgress={message->progress=message})
                 }
                 pages=result
                 val raw=combinePages(pages.map{it.raw})
                 warning=result.map{it.error}.filter{it.isNotEmpty()}.distinct().joinToString("。")
                 if(lab){
                     val parsed=labDraft(raw)
+                    mixedReport=mixedLabIdentity(result.map{labDraft(it.originalRaw.ifBlank{it.raw}).metadata})
+                    if(mixedReport)warning+=" 多张图片身份或采样日期冲突，禁止保存，请重新选择同一报告。"
                     input=parsed.rows.joinToString("\n",transform=::labLine)
-                    r=r.copy(labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
+                    val inferred=parsed.category
+                    r=r.copy(group=if(r.group.isBlank()||r.group=="未标明"||r.group=="未分类")inferred else r.group,labMetadata=parsed.metadata,date=parsed.metadata.sampleDate.ifBlank{r.date})
+                    if(inferred=="待人工确认"||inferred=="未分类")warning+=" 化验类型未能可靠判断，请人工选择。"
+                    else warning+=" 自动识别化验类型："+inferred+"。"
                     warning+=" 已提取 "+parsed.rows.size+" 项，"+parsed.unmatched+" 个疑似项目未解析或重复；请核对原图全部项目。"
                     if(parsed.rows.size<labDraft(combinePages(pages.map{it.originalRaw})).rows.size)warning+=" 原始识别顺序另有候选项，请查看识别文字核对，未自动合并。"
                     if(parsed.metadata.sampleDate.isBlank())warning+=" 未确认采样日期，请手动核对。"
@@ -317,20 +353,18 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     title=art.title.take(80),
                     group="公众号",
                     source=wechatUrl.trim(),
-                    tags=listOf("公众号",art.account,"PDF").filter{it.isNotBlank()}.distinct().joinToString(" · "),
-                    notes=art.text.take(40000),
-                    richHtml=art.rawHtml.take(250000),
+                    tags=listOf("公众号",art.account,"PDF").plus(if(art.archiveWarnings.isNotEmpty())listOf("部分归档")else emptyList()).filter{it.isNotBlank()}.distinct().joinToString(" · "),
+                    notes=art.text.take(200000),
+                    richHtml=art.pdfHtml.ifBlank{art.rawHtml}.take(30_000_000),
                     pdfFile=pdfPair?.first.orEmpty(),
                     documentInfo=r.documentInfo.copy(
                         format=if(pdfPair!=null)"公众号 PDF" else "公众号原排版",
-                        completeness=if(pdfPair!=null)"共 ${pdfPair.second} 页 · 含原排版与图片" else "已保留原排版（PDF 转换失败可打开后重试）"
+                        completeness=(if(pdfPair!=null)"共 ${pdfPair.second} 页" else "已保留原排版")+" · 已归档图片 "+art.downloadedImageCount+" 张 / "+(art.downloadedImageBytes/1024)+" KB"+if(art.archiveWarnings.isNotEmpty())" · 部分图片未归档" else " · 图片归档完成"
                     )
                 )
-                warning=if(pdfPair!=null){
-                    "已转为 PDF（共 ${pdfPair.second} 页，保留原排版与配图）"
-                }else{
-                    "文章已保存为原排版（转 PDF 失败：${pdfRes.exceptionOrNull()?.message?.take(40)?:""}）"
-                }
+                warning=(if(pdfPair!=null)"已转为 PDF（共 ${pdfPair.second} 页）" else "文章原排版已保存，PDF 转换失败："+(pdfRes.exceptionOrNull()?.message?.take(40)?:"") )+
+                    "；图片已归档 "+art.downloadedImageCount+" 张 / "+(art.downloadedImageBytes/1024)+" KB"+
+                    if(art.archiveWarnings.isNotEmpty())"；注意："+art.archiveWarnings.distinct().joinToString("；") else "；图片归档完成"
                 confirm=false
             }catch(e:CancellationException){throw e}
             catch(e:Exception){warning=explain(e)}
@@ -398,21 +432,35 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 Label("化验单来源核对",15,Ink,true)
                 Field("报告姓名（识别结果）",r.labMetadata.reportedName){r=r.copy(labMetadata=r.labMetadata.copy(reportedName=it));confirm=false}
                 Field("报告患者 ID（不是样本编号）",r.labMetadata.reportedId){r=r.copy(labMetadata=r.labMetadata.copy(reportedId=it));confirm=false}
+                Field("患者 ID 所属医院（人工核对完整名称）",r.labMetadata.idIssuer){r=r.copy(labMetadata=r.labMetadata.copy(idIssuer=it));confirm=false}
+                Label("发号医院与检验机构可能不同，不会自动混用。",13,Muted)
+                Field("报告性别",r.labMetadata.reportedSex){r=r.copy(labMetadata=r.labMetadata.copy(reportedSex=it));confirm=false}
+                Field("报告年龄（仅核对）",r.labMetadata.reportedAge){r=r.copy(labMetadata=r.labMetadata.copy(reportedAge=it));confirm=false}
                 Field("原报告采样日期",r.labMetadata.sampleDate){r=r.copy(labMetadata=r.labMetadata.copy(sampleDate=it));confirm=false}
                 Field("采样时刻",r.labMetadata.sampleTime){r=r.copy(labMetadata=r.labMetadata.copy(sampleTime=it));confirm=false}
                 Field("检验机构",r.labMetadata.institution){r=r.copy(labMetadata=r.labMetadata.copy(institution=it));confirm=false}
                 Field("标本类型",r.labMetadata.specimen){r=r.copy(labMetadata=r.labMetadata.copy(specimen=it));confirm=false}
                 Field("检测方法",r.labMetadata.method){r=r.copy(labMetadata=r.labMetadata.copy(method=it));confirm=false}
-                val identity=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
-                Label("当前档案："+(selectedPatient?.name?:"未选")+" · "+(selectedPatient?.code?:""),13,Ocean)
+                val identity=checkLabIdentity(r.labMetadata,targetPatient,allPatients)
+                val suggested=suggestLabPatient(r.labMetadata,allPatients).patient
+                if(suggested!=null){
+                    Label("匹配档案："+suggested.name+" · "+suggested.code+"（仅推荐，不自动转存）",13,Ocean)
+                    if(existing==null&&suggested.id!=r.owner)OutlinedButton({r=r.copy(owner=suggested.id);confirm=false}){Text("选用匹配档案")}
+                }
+                if(mode=="自动匹配"&&r.owner.isBlank())Label("请核对发号医院与患者ID，再选择系统推荐档案。未匹配请从患者详情手动录入。",13,Muted)
+                Label("当前档案："+(targetPatient?.name?:"未选")+" · "+(targetPatient?.code?:""),13,Ocean)
                 Label(when(identity){
                     IdentityCheck.MATCH->"报告标识与所选档案初步一致，仍需人工确认。"
                     IdentityCheck.MISSING->"报告身份信息缺失，请核对原图；不自动匹配。"
                     IdentityCheck.CONFLICT->"报告标识与所选患者冲突，禁止保存。请返回选择正确档案。"
                     IdentityCheck.AMBIGUOUS->"同名患者，不能自动匹配。请核对患者编号。"
-                    IdentityCheck.EXTERNAL_ID_UNLINKED->"报告 ID 尚未与本机编号关联，请人工核对；不会自动合并。"
+                    IdentityCheck.EXTERNAL_ID_UNLINKED->"医院与患者 ID 尚未登记或不完整，请人工核对；不会自动合并。"
                 },13,if(identity==IdentityCheck.CONFLICT||identity==IdentityCheck.AMBIGUOUS)Peach else Muted)
                 if(r.labMetadata.sampleDate.isNotBlank()&&r.labMetadata.sampleDate!=r.date)Label("采样日期与归档日期不同，请核对。",13,Peach)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(confirm,{confirm=it},enabled=identity!=IdentityCheck.CONFLICT&&identity!=IdentityCheck.AMBIGUOUS)
+                    Text("已核对原始报告、患者身份及全部化验项")
+                }
             }
             "资料"->{
                 Choices(bookGroups,r.group){r=r.copy(group=it)}
@@ -424,6 +472,8 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                     Field("药品通用名及规格",r.documentInfo.product){r=r.copy(documentInfo=r.documentInfo.copy(product=it));confirm=false}
                     Field("生产厂家",r.documentInfo.manufacturer){r=r.copy(documentInfo=r.documentInfo.copy(manufacturer=it));confirm=false}
                     Field("批准文号",r.documentInfo.approvalNumber){r=r.copy(documentInfo=r.documentInfo.copy(approvalNumber=it));confirm=false}
+                    Field("包装条码（GTIN）",r.documentInfo.barcode){r=r.copy(documentInfo=r.documentInfo.copy(barcode=it));confirm=false}
+                    Field("条码格式/来源",r.documentInfo.barcodeFormat){r=r.copy(documentInfo=r.documentInfo.copy(barcodeFormat=it));confirm=false}
                 }
                 TextButton({
                     r=r.copy(tags=(r.tags.split(" · ")+localDocumentTags(r.notes)).filter{it.isNotBlank()}.distinct().joinToString(" · "))
@@ -481,6 +531,14 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
                 }
             }
         }
+        when(kind){
+            "透析处方"->PrescriptionFields(r.treatmentPrescription?:TreatmentPrescription()){r=r.copy(treatmentPrescription=it)}
+            "透析"->SessionFields(r,patientRecords){r=r.copy(treatmentSession=it)}
+            "通路"->AccessFields(r.accessEvent?:AccessEvent()){r=r.copy(accessEvent=it)}
+            "复查"->FollowupFields(r,patientRecords){r=it}
+            "宣教"->EducationFields(r.education?:EducationEntry()){r=r.copy(education=it)}
+        }
+        SpecialtyFieldsEditor(r){updated->r=updated;confirm=false}
         if(symptomLitQuery!=null){
             LiteratureSearchDialog(
                 title="症状鉴别与文献（Europe PMC）",
@@ -547,12 +605,17 @@ val bookGroups=listOf("公众号","文献","指南","说明书","临床经验","
     ButtonBar(if(doc)"保存到知识库" else "保存记录",Icons.Outlined.Check){
         try{
             if(lab){
-                val idCheck=checkLabIdentity(r.labMetadata,selectedPatient,allPatients)
-                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS&&!(idCheck==IdentityCheck.EXTERNAL_ID_UNLINKED&&allPatients.count{it.name.trim().equals(r.labMetadata.reportedName.trim(),true)}>1)){"报告身份冲突或不明确，请核对档案"}
+                val idCheck=checkLabIdentity(r.labMetadata,targetPatient,allPatients)
+                require(idCheck!=IdentityCheck.CONFLICT&&idCheck!=IdentityCheck.AMBIGUOUS){"报告身份冲突或不明确，请核对档案"}
+                require(!mixedReport){"多张报告身份或日期冲突，请重新选择图片"}
+                require(targetPatient!=null){"请先选择患者档案"}
+                if(mode=="自动匹配")require(idCheck==IdentityCheck.MATCH){"自动匹配入口需要医院和患者 ID 一致"}
+                require(confirm){"请先勾选已人工核对患者与化验结果"}
                 require(r.labMetadata.sampleDate.isBlank()||r.labMetadata.sampleDate==r.date){"归档日期与原报告采样日期不一致"}
             }
-            val out=r.copy(labMetadata=r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
+            val out=r.copy(labMetadata=if(lab)r.labMetadata.copy(verified=confirm) else r.labMetadata,rows=if(lab)parseLabs(input) else emptyList(),photo=if(pages.isEmpty())r.photo else pages.joinToString(","){it.id},
                 source=if(lab&&pages.isNotEmpty())combinePages(pages.map{it.originalRaw.ifBlank{it.raw}}) else r.source)
+            validateCareRecord(out,patientRecords)
             val pics=pages.associate{it.id to it.bytes}
             if(kind=="用药"&&!out.done&&(existing==null||existing.title!=out.title||existing.notes!=out.notes||existing.date!=out.date||existing.medication!=out.medication)){
                 require(runCatching{java.time.LocalDate.parse(out.date)}.isSuccess){"请检查用药日期"}

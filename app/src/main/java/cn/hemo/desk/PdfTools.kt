@@ -13,6 +13,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebSettings
@@ -26,6 +27,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -48,6 +52,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.coroutines.resume
@@ -162,7 +172,19 @@ fun reflowPdfBoxes(boxes: List<PdfTextBox>, pageWidth: Float, pageHeight: Float)
         val topSpan = spanning.filter { it.bottom <= colTop + h * 0.03f }.sortedBy { it.top }
         val bottomSpan = spanning.filter { it.top >= colBottom - h * 0.03f }.sortedBy { it.top }
         val midSpan = spanning.filter { it !in topSpan && it !in bottomSpan }.sortedBy { it.top }
-        topSpan + leftCol.sortedBy { it.top } + rightCol.sortedBy { it.top } + midSpan + bottomSpan
+        buildList {
+            addAll(topSpan)
+            val left=leftCol.sortedBy{it.top};val right=rightCol.sortedBy{it.top}
+            var li=0;var ri=0
+            midSpan.forEach{span->
+                while(li<left.size&&left[li].top<span.top)add(left[li++])
+                while(ri<right.size&&right[ri].top<span.top)add(right[ri++])
+                add(span)
+            }
+            while(li<left.size)add(left[li++])
+            while(ri<right.size)add(right[ri++])
+            addAll(bottomSpan)
+        }
     } else {
         cleaned.sortedWith(compareBy({ (it.top / 6f).toInt() }, { it.left }))
     }
@@ -216,7 +238,7 @@ fun pdfDir(ctx: Context): File = File(ctx.filesDir, "docs").apply { mkdirs() }
 
 fun resolvePdfFile(ctx: Context, name: String): File? {
     if (name.isBlank() || !safePdfName.matches(name)) return null
-    return File(pdfDir(ctx), name).takeIf { it.exists() && it.length() > 0L }
+    return SecureDocuments.reader(ctx,name)
 }
 
 fun savePdfBytes(ctx: Context, data: ByteArray, prefix: String = "doc"): Pair<String, Int> {
@@ -225,7 +247,7 @@ fun savePdfBytes(ctx: Context, data: ByteArray, prefix: String = "doc"): Pair<St
         data[2] == 'D'.code.toByte() && data[3] == 'F'.code.toByte()
     require(hasMagic) { "不是有效的 PDF 文件" }
     val fileName = "${prefix}_${uid()}.pdf"
-    val target = File(pdfDir(ctx), fileName)
+    val target = File.createTempFile("validate_",".pdf",File(ctx.cacheDir,"pdf-reader").apply{mkdirs()})
     target.writeBytes(data)
     return try {
         val count = ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -234,11 +256,11 @@ fun savePdfBytes(ctx: Context, data: ByteArray, prefix: String = "doc"): Pair<St
                 r.pageCount
             }
         }
+        SecureDocuments.store(ctx,fileName,data)
         fileName to count
     } catch (e: Exception) {
-        runCatching { target.delete() }
         throw OnlineError("无法读取 PDF：${e.message ?: "文件可能已加密或损坏"}")
-    }
+    } finally {target.delete()}
 }
 
 fun openPdfExternally(ctx: Context, file: File) {
@@ -314,7 +336,8 @@ suspend fun renderHtmlToPdf(
                 fail(OnlineError("文章排版渲染为空，请重试"))
                 return
             }
-            val safeTotalH = minOf(totalH, sliceH * maxPages)
+            if(totalH>sliceH*maxPages){fail(OnlineError("文章超过60页，已保留原始HTML但未生成截断PDF"));return}
+            val safeTotalH = totalH
             var pdfDoc: PdfDocument? = null
             var target: File? = null
             try {
@@ -346,8 +369,10 @@ suspend fun renderHtmlToPdf(
                 }
 
                 val fileName = "${prefix}_${uid()}.pdf"
-                target = File(pdfDir(ctx), fileName)
+                target = File.createTempFile("render_",".pdf",File(ctx.cacheDir,"pdf-reader").apply{mkdirs()})
                 FileOutputStream(target).use { out -> pdfDoc.writeTo(out) }
+                require(target.length()<=30L*1024*1024){"PDF 超过30MB备份限制，请保留原始HTML并减少图片"}
+                SecureDocuments.store(ctx,fileName,target.readBytes())
 
                 finished = true
                 cleanup()
@@ -356,6 +381,7 @@ suspend fun renderHtmlToPdf(
                 target?.let { runCatching { it.delete() } }
                 fail(OnlineError("生成 PDF 失败：${e.message?.take(60) ?: "请重试"}"))
             } finally {
+                target?.delete()
                 runCatching { pdfDoc?.close() }
             }
         }
@@ -388,8 +414,9 @@ suspend fun renderHtmlToPdf(
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
-                        mainHandler.removeCallbacks(timeoutRunnable)
-                        mainHandler.postDelayed({ capture(view, 0) }, 650L)
+                        view.postVisualStateCallback(SystemClock.uptimeMillis(),object:WebView.VisualStateCallback(){
+                            override fun onComplete(requestId:Long){mainHandler.postDelayed({capture(view,0)},900L)}
+                        })
                     }
                 }
             }
@@ -428,6 +455,14 @@ fun PdfViewer(
     onFullScreen: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
+    var externalConfirm by remember(file.absolutePath){mutableStateOf(false)}
+    if(externalConfirm)AlertDialog(
+        onDismissRequest={externalConfirm=false},
+        title={Text("向外部阅读器提供 PDF？")},
+        text={Text("将向所选外部应用提供一份临时明文 PDF。外部应用可能保存、复制或同步该文件；仅在可信阅读器中继续。")},
+        confirmButton={TextButton({externalConfirm=false;openPdfExternally(ctx,file)}){Text("继续打开")}},
+        dismissButton={TextButton({externalConfirm=false}){Text("取消")}}
+    )
     val handle = remember(file.absolutePath, file.lastModified()) {
         runCatching { PdfHandle(file) }.getOrNull()
     }
@@ -437,7 +472,7 @@ fun PdfViewer(
     if (handle == null || handle.pageCount <= 0) {
         CardArea {
             Label("无法打开此 PDF 文件（可能已损坏或已被移除）。", 14, Peach)
-            OutlinedButton({ openPdfExternally(ctx, file) }) { Text("尝试外部打开") }
+            OutlinedButton({ externalConfirm=true }) { Text("尝试外部打开") }
         }
         return
     }
@@ -474,7 +509,7 @@ fun PdfViewer(
         ) {
             Choices(listOf("自适应", "原版面"), mode) { mode = it }
             Spacer(Modifier.weight(1f))
-            TextButton({ openPdfExternally(ctx, file) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+            TextButton({ externalConfirm=true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
                 Text("外部打开")
             }
             if (onFullScreen != null) {
@@ -685,27 +720,179 @@ fun PdfViewer(
     }
 }
 
-@Composable
-fun PdfReaderOverlay(
-    file: File,
-    title: String,
-    onDismiss: () -> Unit
-) {
-    FullScreenReaderHost(onDismiss = onDismiss, color = Paper) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().background(White).padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onDismiss) { Icon(Icons.Outlined.Close, "关闭", tint = Ink) }
-                Label(title, 15, Ink, true, Modifier.weight(1f), lines = 1)
+internal fun paginateReflowBlocks(blocks:List<ReflowBlock>,maxChars:Int):List<List<ReflowBlock>>{
+    require(maxChars>=100)
+    val pages=mutableListOf<List<ReflowBlock>>();var current=mutableListOf<ReflowBlock>();var count=0
+    fun flush(){if(current.isNotEmpty()){pages+=current.toList();current=mutableListOf();count=0}}
+    blocks.forEach{block->
+        val text=block.text.trim();if(text.isBlank())return@forEach
+        if(block.isHeading&&count>maxChars*0.72f)flush()
+        var offset=0
+        while(offset<text.length){
+            if(count>=maxChars)flush()
+            val capacity=(maxChars-count).coerceAtLeast(1)
+            var end=minOf(text.length,offset+capacity)
+            if(end<text.length){
+                val split=text.lastIndexOfAny(charArrayOf('。','！','？','；','，',' ','\n'),end-1)
+                if(split>offset+capacity/2)end=split+1
             }
-            HorizontalDivider(color = Edge)
-            PdfViewer(
-                file = file,
-                title = title,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)
-            )
+            val piece=text.substring(offset,end).trim()
+            if(piece.isNotBlank()){current+=ReflowBlock(piece,block.isHeading&&offset==0);count+=piece.length}
+            offset=end;if(count>=maxChars)flush()
         }
     }
+    flush();return pages
+}
+@Serializable private data class CachedPdfTextBox(val text:String,val left:Float,val top:Float,val right:Float,val bottom:Float)
+private suspend fun extractPdfPageBlocks(ctx:Context,handle:PdfHandle,file:File,index:Int,onProgress:suspend(String)->Unit):List<ReflowBlock> = handle.mutex.withLock{
+    handle.renderer.openPage(index).use{page->
+        val native=runCatching{page.textContents.mapNotNull{tc->
+            val text=tc.text.trim();if(text.isBlank())null else{
+                val rects=tc.bounds
+                val l=rects.minOfOrNull{it.left}?:0f;val top=rects.minOfOrNull{it.top}?:0f
+                val right=rects.maxOfOrNull{it.right}?:page.width.toFloat();val bottom=rects.maxOfOrNull{it.bottom}?:page.height.toFloat()
+                PdfTextBox(text,l,top,right,bottom)
+            }
+        }}.getOrDefault(emptyList())
+        if(native.isNotEmpty())return@withLock reflowPdfBoxes(native,page.width.toFloat(),page.height.toFloat())
+        onProgress("扫描 PDF 第 "+(index+1)+" / "+handle.pageCount+" 页，正在 OCR")
+        val identity=file.name+"|"+file.length()+"|page="+index
+        val encoded=TranslationArchive.cached("pdf-ocr-v1",identity){
+            val scale=minOf(2.4f,2400f/maxOf(page.width,page.height).toFloat())
+            val bitmap=Bitmap.createBitmap((page.width*scale).toInt().coerceAtLeast(1),(page.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+            try{
+                page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val paddle=try{PaddleOcrRuntime.recognize(ctx,bitmap,onProgress)}catch(e:CancellationException){throw e}catch(_:Exception){null}
+                val boxes=if(paddle!=null&&paddle.results.isNotEmpty()){
+                    paddle.results.mapNotNull{line->
+                        if(line.text.isBlank()||line.box.points.isEmpty())null else{
+                            val sx=page.width.toFloat()/bitmap.width;val sy=page.height.toFloat()/bitmap.height
+                            val xs=line.box.points.map{it.x};val ys=line.box.points.map{it.y}
+                            CachedPdfTextBox(line.text,xs.minOrNull()!!*sx,ys.minOrNull()!!*sy,xs.maxOrNull()!!*sx,ys.maxOrNull()!!*sy)
+                        }
+                    }
+                }else{
+                    onProgress("PaddleOCR不可用，正在切换 ML Kit 备用识别")
+                    var fallback=emptyList<LabOcrBox>()
+                    recognizeWithMlKit(bitmap,false,false,{}, {fallback=it})
+                    fallback.map{cell->
+                        val sx=page.width.toFloat()/bitmap.width;val sy=page.height.toFloat()/bitmap.height
+                        CachedPdfTextBox(cell.text,cell.left*sx,cell.top*sy,cell.right*sx,cell.bottom*sy)
+                    }
+                }
+                Json.encodeToString(boxes)
+            }finally{bitmap.recycle()}
+        }
+        val boxes=Json.decodeFromString<List<CachedPdfTextBox>>(encoded)
+        if(boxes.isEmpty())listOf(ReflowBlock("第 "+(index+1)+" 页扫描图未识别到文字，可切换原版面查看。"))
+        else reflowPdfBoxes(boxes.map{PdfTextBox(it.text,it.left,it.top,it.right,it.bottom)},page.width.toFloat(),page.height.toFloat())
+    }
+}
+@Composable private fun PdfEbookReader(file:File,title:String,onDismiss:()->Unit){
+    val ctx=LocalContext.current;val scope=rememberCoroutineScope()
+    val handle=remember(file.absolutePath,file.lastModified()){runCatching{PdfHandle(file)}.getOrNull()}
+    DisposableEffect(handle){onDispose{handle?.close()}}
+    var mode by remember(file.absolutePath){mutableStateOf("文字翻页")}
+    var fontSize by remember(file.absolutePath){mutableIntStateOf(17)}
+    var theme by remember(file.absolutePath){mutableStateOf("白底")}
+    var autoCrop by remember(file.absolutePath){mutableStateOf(true)}
+    var progress by remember(file.absolutePath){mutableStateOf("")}
+    var error by remember(file.absolutePath){mutableStateOf("")}
+    if(handle==null||handle.pageCount<=0){CardArea{Label("无法打开 PDF 文件。",14,Peach)};return}
+    val bg=when(theme){"护眼"->androidx.compose.ui.graphics.Color(0xFFF4ECD8);"夜间"->androidx.compose.ui.graphics.Color(0xFF1A2229);else->White}
+    val fg=when(theme){"护眼"->androidx.compose.ui.graphics.Color(0xFF2D2518);"夜间"->androidx.compose.ui.graphics.Color(0xFFDDE5EC);else->Ink}
+    val heading=when(theme){"护眼"->androidx.compose.ui.graphics.Color(0xFF1B4F5C);"夜间"->androidx.compose.ui.graphics.Color(0xFF79C2D0);else->Ocean}
+    Column(Modifier.fillMaxSize().background(Paper)){
+        Row(Modifier.fillMaxWidth().background(White).padding(horizontal=6.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onDismiss){Icon(Icons.Outlined.Close,"关闭",tint=Ink)}
+            Column(Modifier.weight(1f)){Label(title,15,Ink,true);Label("左右滑动翻页 · 扫描PDF可本机OCR",11,Muted)}
+        }
+        HorizontalDivider(color=Edge)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Choices(listOf("文字翻页","原版翻页"),mode){mode=it;error=""}
+            if(mode=="文字翻页"){
+                OutlinedButton({fontSize=(fontSize-1).coerceAtLeast(13)},enabled=fontSize>13,contentPadding=PaddingValues(horizontal=9.dp,vertical=2.dp)){Text("A-")}
+                Label(fontSize.toString()+"sp",12,Ink)
+                OutlinedButton({fontSize=(fontSize+1).coerceAtMost(24)},enabled=fontSize<24,contentPadding=PaddingValues(horizontal=9.dp,vertical=2.dp)){Text("A+")}
+                Choices(listOf("白底","护眼","夜间"),theme){theme=it}
+            }else FilterChip(selected=autoCrop,onClick={autoCrop=!autoCrop},label={Text("自动裁边")})
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+            if(mode=="文字翻页"){
+                val chars=(maxWidth.value/fontSize.coerceAtLeast(13)).toInt().coerceAtLeast(16)
+                val lines=(maxHeight.value/(fontSize*1.72f)).toInt().coerceAtLeast(8)
+                val maxChars=(chars*lines).coerceIn(450,1800)
+                var textPages by remember(file.absolutePath,maxChars){mutableStateOf<List<List<ReflowBlock>>?>(null)}
+                LaunchedEffect(file.absolutePath,maxChars,handle){
+                    textPages=null;error="";progress="正在提取 PDF 正文"
+                    try{
+                        val all=mutableListOf<ReflowBlock>()
+                        withContext(Dispatchers.IO){
+                            for(i in 0 until handle.pageCount){
+                                withContext(Dispatchers.Main){progress="正在处理第 "+(i+1)+" / "+handle.pageCount+" 页"}
+                                val blocks=try{extractPdfPageBlocks(ctx,handle,file,i){msg->withContext(Dispatchers.Main){progress=msg}}}
+                                catch(e:CancellationException){throw e}
+                                catch(e:Exception){listOf(ReflowBlock("第 "+(i+1)+" 页处理失败："+(e.message?:"请切换原版面阅读")))}
+                                all+=blocks
+                            }
+                        }
+                        textPages=paginateReflowBlocks(all,maxChars)
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){error=e.message?:"PDF 重排失败"}
+                    finally{progress=""}
+                }
+                val ready=textPages
+                if(ready==null)Column(Modifier.fillMaxSize().background(bg).padding(20.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+                    CircularProgressIndicator();Spacer(Modifier.height(12.dp));Label(progress.ifBlank{"正在准备阅读内容"},14,Ocean)
+                    if(error.isNotBlank())Label(error,13,Peach)
+                }else if(ready.isEmpty())Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Label("没有可阅读的文字，请切换原版翻页。",14,Muted)}
+                else{
+                    val pager=rememberPagerState(pageCount={ready.size})
+                    HorizontalPager(state=pager,modifier=Modifier.fillMaxSize()){pageIndex->
+                        Column(Modifier.fillMaxSize().background(bg).verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=18.dp)){
+                            SelectionContainer{Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                ready[pageIndex].forEach{block->Text(block.text,color=if(block.isHeading)heading else fg,fontSize=if(block.isHeading)(fontSize+1).sp else fontSize.sp,
+                                    lineHeight=((if(block.isHeading)fontSize+1 else fontSize)*1.62f).sp,
+                                    fontWeight=if(block.isHeading)FontWeight.Bold else FontWeight.Normal,modifier=Modifier.fillMaxWidth())}
+                            }}
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().background(White).padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+                        TextButton(enabled=pager.currentPage>0,onClick={scope.launch{pager.animateScrollToPage(pager.currentPage-1)}}){Text("上一页")}
+                        Label("第 "+(pager.currentPage+1)+" / "+ready.size+" 页",12,Muted)
+                        TextButton(enabled=pager.currentPage<ready.lastIndex,onClick={scope.launch{pager.animateScrollToPage(pager.currentPage+1)}}){Text("下一页")}
+                    }
+                }
+            }else{
+                val pager=rememberPagerState(pageCount={handle.pageCount})
+                HorizontalPager(state=pager,modifier=Modifier.fillMaxSize()){index->
+                    val bitmap by produceState<ImageBitmap?>(null,handle,index,autoCrop){
+                        value=withContext(Dispatchers.IO){handle.mutex.withLock{runCatching{
+                            handle.renderer.openPage(index).use{page->
+                                val scale=minOf(2.0f,2200f/maxOf(page.width,page.height).toFloat())
+                                val bmp=Bitmap.createBitmap((page.width*scale).toInt().coerceAtLeast(1),(page.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+                                bmp.eraseColor(Color.WHITE);page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val cropped=if(autoCrop)autoCropWhiteMargins(bmp)else bmp
+                                if(cropped!==bmp)bmp.recycle()
+                                cropped.asImageBitmap()
+                            }
+                        }.getOrNull()}}
+                    }
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFDCE5EC)).padding(8.dp),contentAlignment=Alignment.Center){
+                        if(bitmap!=null)Image(bitmap!!,contentDescription=title+" 第 "+(index+1)+" 页",contentScale=ContentScale.Fit,modifier=Modifier.fillMaxSize())
+                        else CircularProgressIndicator()
+                    }
+                }
+                Row(Modifier.fillMaxWidth().background(White).padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+                    TextButton(enabled=pager.currentPage>0,onClick={scope.launch{pager.animateScrollToPage(pager.currentPage-1)}}){Text("上一页")}
+                    Label("第 "+(pager.currentPage+1)+" / "+handle.pageCount+" 页",12,Muted)
+                    TextButton(enabled=pager.currentPage<handle.pageCount-1,onClick={scope.launch{pager.animateScrollToPage(pager.currentPage+1)}}){Text("下一页")}
+                }
+            }
+        }
+    }
+}
+@Composable
+fun PdfReaderOverlay(file:File,title:String,onDismiss:()->Unit){
+    FullScreenReaderHost(onDismiss=onDismiss,color=Paper){PdfEbookReader(file,title,onDismiss)}
 }
